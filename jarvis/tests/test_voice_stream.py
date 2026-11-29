@@ -1315,3 +1315,25 @@ def test_snooze_and_im_up_after_a_reminder_or_alarm_goes_off(tmp_path):
     # long after it rang, "turn off the alarm" cancels alarms as before
     reminders.LAST_RANG.update(at=morning - dt.timedelta(hours=2), texts=["Your alarm"])
     assert instant_answer("turn off the alarm", en) == "Alarm cancelled."
+
+
+def test_how_long_until_my_alarm_and_skipping_tomorrows_alarm(tmp_path):
+    import datetime as dt
+    import reminders
+    from brain import _alarm_more, instant_answer
+    en = Settings(speech_lang="en-GB", memory_dir=str(tmp_path))
+    night = dt.datetime(2026, 11, 26, 22, 40)  # Thursday night
+    assert _alarm_more("how long until my alarm?", en, night) == "You haven't got any alarms set."
+    reminders.add(en, "2026-11-27 06:00", "Your alarm", repeat="weekdays", now=night)
+    reminders.add(en, "2026-11-27 12:00", "call Mum", now=night)
+    assert _alarm_more("how long until my alarm", en, night) == "Your alarm goes off in 7 hours and 20 minutes, tomorrow at 06:00."
+    assert _alarm_more("how much sleep will I get if I go to bed now?", en, night) == \
+        "You can get 7 hours and 20 minutes of sleep, until your alarm tomorrow at 06:00."
+    assert _alarm_more("skip tomorrow's alarm", en, night) == \
+        "No alarm tomorrow, enjoy the lie-in. It's back on Monday 30 November at 06:00."
+    assert sorted(r["at"] for r in reminders.load(en)) == ["2026-11-27 12:00", "2026-11-30 06:00"]
+    assert _alarm_more("no alarm tomorrow", en, night).startswith("You haven't got an alarm tomorrow. Your next one is Monday")
+    reminders.add(en, "2026-11-27 07:30", "Your alarm", now=night)  # a one-off alarm is simply cancelled
+    assert _alarm_more("I don't need an alarm tomorrow", en, night) == "No alarm tomorrow, enjoy the lie-in."
+    assert len(reminders.load(en)) == 2
+    assert instant_answer("how long until my alarm?", en) is not None

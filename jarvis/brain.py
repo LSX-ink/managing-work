@@ -575,6 +575,49 @@ _ALARM_OFF = re.compile(_NAME + r"(?:cancel|delete|remove|turn off|switch off|cl
 ALARM = "Your alarm"
 
 
+_ALARM_HOW_LONG = re.compile(_NAME + r"(?:how long (?:is it )?(?:until|till|til|before) (?:my |the )?(?:next )?alarm(?: goes off)?|"
+                              r"how (?:much|many hours of) sleep (?:will|can|do|would) I (?:get|have)(?: if I (?:go to (?:bed|sleep)|sleep) now)?|"
+                              r"how many hours (?:until|till|before) my alarm)" + _END, re.I)
+_ALARM_SKIP = re.compile(_NAME + r"(?:skip (?:tomorrow'?s|the next|my next|my|the) alarm(?: tomorrow)?|no alarm tomorrow|"
+                         r"(?:I )?(?:don'?t|do not) (?:need|want) (?:an |my |the )?alarm tomorrow|"
+                         r"(?:turn|switch) off (?:tomorrow'?s|the next) alarm|(?:cancel|turn off|switch off) (?:my |the )?alarm (?:for )?tomorrow(?: morning)?|"
+                         r"I'?m having a lie[- ]in tomorrow)" + _END, re.I)
+
+
+def _alarm_more(said: str, settings: Settings, now: dt.datetime | None = None) -> str | None:
+    """'How long until my alarm?', 'how much sleep will I get?' and 'skip tomorrow's alarm' (a weekday alarm
+    carries on the day after; a one-off alarm for tomorrow is cancelled)."""
+    how_long, skip = _ALARM_HOW_LONG.match(said), _ALARM_SKIP.match(said)
+    if not (how_long or skip):
+        return None
+    now = (now or dt.datetime.now()).replace(second=0, microsecond=0)
+    found = reminders.load(settings)
+    alarms = sorted((r for r in found if r["text"].startswith(ALARM)), key=lambda r: r["at"])
+    if not alarms:
+        return None if "sleep" in said.lower() else "You haven't got any alarms set."
+    if how_long:
+        at = reminders.parse_when(alarms[0]["at"])
+        wait = _say_minutes((at - now).total_seconds() / 60)
+        sleep = "sleep" in said.lower()
+        return (f"{'You can get' if sleep else 'Your alarm goes off in'} {wait}{' of sleep' if sleep else ''}, "
+                f"{'until your alarm ' if sleep else ''}{reminders.spoken_time(at, now)}.")
+    tomorrow = now.date() + dt.timedelta(days=1)
+    target = [r for r in alarms if reminders.parse_when(r["at"]).date() == tomorrow]
+    if not target:
+        return f"You haven't got an alarm tomorrow. Your next one is {reminders.spoken_time(reminders.parse_when(alarms[0]['at']), now)}."
+    keep, moved = [], []
+    for r in found:
+        if r not in target:
+            keep.append(r)
+        elif r.get("repeat", "once") != "once":
+            at = reminders.next_time(reminders.parse_when(r["at"]), r["repeat"])
+            keep.append({**r, "at": at.strftime("%Y-%m-%d %H:%M")})
+            moved.append(at)
+    reminders.save(settings, keep)
+    tail = f" It's back on {reminders.spoken_time(min(moved), now)}." if moved else ""
+    return "No alarm tomorrow, enjoy the lie-in." + tail
+
+
 def _alarm_answer(said: str, settings: Settings, now: dt.datetime | None = None) -> str | None:
     """'Set an alarm for 7 am', 'wake me up at half past 6 tomorrow', 'set an alarm for 6 every weekday',
     'what alarms have I got?' and 'cancel my alarm'. Alarms are reminders that say 'Your alarm', so they ring the same way."""
@@ -3466,6 +3509,7 @@ def instant_answer(text: str, settings: Settings, now: time.struct_time | None =
             or (found := _where_things_answer(said, settings)) is not None \
             or (found := _todo_answer(said, settings)) is not None \
             or (found := _snooze_answer(said, settings)) is not None \
+            or (found := _alarm_more(said, settings)) is not None \
             or (found := _alarm_answer(said, settings)) is not None:
         return found
     if (found := _calendar_answer(said, now)) is not None or (found := _sleep_answer(said, now)) is not None \
