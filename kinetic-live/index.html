@@ -3050,6 +3050,9 @@ dialog.legal .legal-x { position: absolute; top: 0; right: 0; }
     { id: "maint_large", name: "Site maintenance: 5+ pages", price: 30, monthly: true, desc: "For websites of more than 5 pages. Hosting, security, backups and the changes you ask for, made within 2 hours with a preview first." },
   ];
   const ADDONS = [
+    // owner, 30 Nov 2026: "keep logo design as an add-on for website buyers" (it's also a choice of its own above)
+    { id: "logo", name: "Logo design", price: 150,
+      info: "A simple, professional logo in your colours. You get two first ideas, two rounds of changes, and files ready for your website, social media and print." },
     { id: "copy", name: "Copywriting, per page", price: 60, per: "pages",
       info: "We write the words for one page of your site after a short chat with you. Clear, friendly, and written so Google understands what you do." },
     { id: "booking", name: "Online booking", price: 200,
@@ -3155,7 +3158,8 @@ dialog.legal .legal-x { position: absolute; top: 0; right: 0; }
     { const code = $("#q-pay-code"); if (code) code.hidden = !(existingOff(p) && ($("#q-pay") && !$("#q-pay").hidden)); }  // 20% rebuild = Stripe code
     const lines = [[p.name, p.price]];
     if (discountFor(p)) lines.push([discountName(p), -discountFor(p)]);
-    ADDONS.forEach(a => { const q = state.addons[a.id]; if (q) lines.push([a.name + (a.per ? ` × ${q}` : ""), a.price * (a.per ? q : 1)]); });
+    ADDONS.forEach(a => { const q = state.addons[a.id]; if (q && a.id !== p.id) lines.push([a.name + (a.per ? ` × ${q}` : ""), a.price * (a.per ? q : 1)]); });
+    { const box = document.querySelector('#addons input[data-a="logo"]'); if (box) box.closest("label").hidden = p.id === "logo"; }  // no logo add-on on the logo choice
     const total = lines.reduce((s, [, v]) => s + v, 0);
     showTotal(total);
     $("#q-lines").innerHTML = lines.map(([n, v]) => `<dt>${n}</dt><dd>${v < 0 ? "\u2212" + money(-v) : money(v)}</dd>`).join("") +
