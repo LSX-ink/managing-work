@@ -559,12 +559,12 @@ async def _send_manual(ctx: Ctx) -> list[str]:
     waiting = list(b.get("warden.manual") or [])
     if not waiting:
         return []
-    stopped = {str(r.get("email", "")).lower() for r in st.rows_of(s, st.OUTREACH) if r.get("status") == "opted out"}
     notes = []
     for item in waiting:
         to = item["to"].lower().strip()
-        if to in stopped:
-            notes.append(f"didn't send the one-off email to {item['name']}: they opted out")
+        why = await asyncio.to_thread(outbox.blocked, s, to, item["name"])
+        if why:  # owner, 30 Nov 2026: one-off emails too
+            notes.append(f"blocked the one-off email to {item['name']}: {why}")
         elif await asyncio.to_thread(outbox.emailed_recently, s, to):
             notes.append(f"held back the one-off email to {item['name']}: emailed in the last 2 days")
         else:
@@ -991,6 +991,12 @@ async def _vet_and_send(ctx: Ctx, p: dict | None, name: str, to: str, subject: s
     postal = b.get("settings.postal_address", "")
     if postal:
         body = body.replace("[your postal address]", postal)
+    why = await asyncio.to_thread(outbox.blocked, ctx.settings, to, name)
+    if why:  # owner, 30 Nov 2026: never email anyone marked not interested, declined or opted out
+        if p:
+            b.set(f"skip.{p['id']}", "blocked: " + why)
+        b.log("warden", f"blocked the email to {name}: {why}", "info")
+        return f"held back {name} (blocked: {why})"
     if await asyncio.to_thread(outbox.emailed_recently, ctx.settings, to):
         b.log("warden", f"held back the email to {name}: {to} already had an email from us in the last 2 days", "info")
         return f"held back {name}"

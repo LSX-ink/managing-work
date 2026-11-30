@@ -514,3 +514,32 @@ def test_no_follow_ups_on_weekdays_even_as_a_backup():
     import inspect
     src = inspect.getsource(agents.warden)
     assert 'caps["follow-up"] = 0' in src and "weekday_backup" not in src
+
+
+
+def test_vera_blocks_not_interested_declined_and_opted_out(tmp_path, monkeypatch):
+    """Owner, 30 Nov 2026: never email any lead marked not interested, declined or opted out, one-offs included."""
+    import asyncio
+    from types import SimpleNamespace
+    import kinetic_store as st
+    from hq import agents, outbox
+    rows = {st.OUTREACH: [{"name": "Grand Barbers", "email": "info@grandbarbers.ie", "status": "not interested"},
+                          {"name": "Exposure Men", "email": "x@gmail.com", "status": "opted out"},
+                          {"name": "Ace", "email": "ace@ace.com", "status": "contacted"}],
+            st.PROSPECTS: [], st.QUOTES: [{"client": "Bob's Cafe", "status": "declined"}]}
+    monkeypatch.setattr(st, "rows_of", lambda s, name: rows.get(name, []))
+    assert "not interested" in outbox.blocked(None, "info@grandbarbers.ie", "")
+    assert "not interested" in outbox.blocked(None, "owner@grandbarbers.ie", "")  # same business, another inbox
+    assert "opted out" in outbox.blocked(None, "", "Exposure Men")
+    assert "declined" in outbox.blocked(None, "bob@bobs.cafe", "Bob's Cafe")
+    assert outbox.blocked(None, "ace@ace.com", "Ace") == ""
+    assert outbox.blocked(None, "someone@gmail.com", "Someone") == ""  # a shared free-mail domain blocks nobody else
+    sent = []
+    monkeypatch.setattr(outbox, "send", lambda *a: sent.append(a))
+    b = Brain(tmp_path / "brain.db")
+    ctx = agents.Ctx(SimpleNamespace(), b, None)
+    said = asyncio.run(agents._vet_and_send(ctx, None, "Grand Barbers", "info@grandbarbers.ie", "Hi", "Body", "", first=False))
+    assert said.startswith("held back") and sent == []
+    b.set("warden.manual", [{"name": "Grand Barbers", "to": "info@grandbarbers.ie", "subject": "s", "body": "b"}])
+    notes = asyncio.run(agents._send_manual(ctx))
+    assert sent == [] and "blocked" in notes[0]

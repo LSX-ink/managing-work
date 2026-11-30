@@ -119,7 +119,7 @@ async def sync(ctx) -> list[str]:
     stopped = {str(r.get("email", "")).lower() for r in st.rows_of(s, st.OUTREACH)
                if r.get("email") and r.get("status") in ("replied", "opted out", "won", "lost", "paid")}
     for it in await waiting(ctx, fresh=True):
-        if it["to_addr"].lower() in stopped:
+        if it["to_addr"].lower() in stopped or outbox.blocked(s, it["to_addr"], it.get("lead") or ""):
             await call(ctx, "/cancel", {"id": it["id"]})
     return notes
 
@@ -208,6 +208,9 @@ async def send_from_reserve(ctx, kinds: list[str]) -> str | None:
     today = outbox.uk_now().date().isoformat()
     for it in sorted(await waiting(ctx, fresh=True), key=lambda i: i["kind"] != kinds[0]):
         if it["day"] != today or it["kind"] not in kinds:
+            continue
+        if outbox.blocked(s, it["to_addr"], it.get("lead") or ""):  # owner, 30 Nov 2026: never, even from the reserve
+            await call(ctx, "/cancel", {"id": it["id"]})
             continue
         if not (await call(ctx, "/claim", {"id": it["id"]})).get("ok"):
             continue

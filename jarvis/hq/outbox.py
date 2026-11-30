@@ -835,6 +835,33 @@ def send(settings, to: str, subject: str, body: str) -> str:
     return alfred_mail.send(settings, {"draft_id": d["id"], "confirmed": True})
 
 
+BLOCKED_STATUSES = ("not interested", "opted out", "declined")
+
+
+def blocked(settings, to: str = "", name: str = "") -> str:
+    """Why this lead must never be emailed, or "" (owner, 30 Nov 2026: "Never email any lead marked not interested,
+    declined or opted out, including one-off emails. Vera blocks them."). Checked by address and by business name,
+    in the outreach tracker, the lead finder and quotes."""
+    to, nm = (to or "").lower().strip(), (name or "").lower().strip()
+    dom = to.split("@")[-1] if "@" in to else ""
+    for r in st.rows_of(settings, st.OUTREACH):
+        status = str(r.get("status") or "").lower()
+        if status not in BLOCKED_STATUSES:
+            continue
+        email = str(r.get("email") or "").lower().strip()
+        if (to and email == to) or (nm and str(r.get("name") or "").lower().strip() == nm):
+            return f"{r.get('name')} is marked {status}"
+        if dom and email.endswith("@" + dom) and dom not in FREE_MAIL:
+            return f"{r.get('name')} ({dom}) is marked {status}"
+    for p in st.rows_of(settings, st.PROSPECTS):
+        if str(p.get("status") or "").lower() in BLOCKED_STATUSES and nm and str(p.get("name") or "").lower().strip() == nm:
+            return f"{p.get('name')} is marked {p.get('status')}"
+    for q in st.rows_of(settings, st.QUOTES):
+        if str(q.get("status") or "").lower() == "declined" and nm and str(q.get("client") or "").lower().strip() == nm:
+            return f"{q.get('client')} declined our quote"
+    return ""
+
+
 def emailed_recently(settings, to: str, days: int = 2) -> bool:
     """We already emailed this address in the last few days: never a second email so soon, whichever lead or branch
     it's for (31 Oct 2026: two branches sharing one inbox, and one lead three times in a day)."""
