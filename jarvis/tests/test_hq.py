@@ -563,3 +563,39 @@ def test_star_review_request_is_ours():
     subject, body = review_request("Victoria Gilmour", "Logo design")
     assert body.startswith("Hi Victoria,") and "your logo design" in body and "Kinetic Web Designs" in body
     assert "Claude" not in body and "Alfred" not in body
+
+
+def test_iris_builds_four_at_once_bark_first(tmp_path):
+    from hq import agents
+    from hq.brain import Brain
+    b = Brain(tmp_path / "b.db")
+    for src, name in (("dm", "Dee Barbers"), ("email", "Eve Plumbing"), ("dm", "Dan Cuts"),
+                      ("bark", "Gilmour Glass"), ("email", "Ed Roofing"), ("lead_site", "Upwork job 1")):
+        assert agents.queue_build(b, src, name)
+    assert not agents.queue_build(b, "bark", "gilmour glass")  # already queued
+    first = agents.next_builds(b)
+    assert [i["name"] for i in first] == ["Gilmour Glass", "Upwork job 1", "Eve Plumbing", "Ed Roofing"]
+    assert [i["builder"] for i in first] == list(agents.BUILDERS)
+    assert agents.next_builds(b) == []  # all 4 builders busy
+    agents.build_done(b, first[0]["key"], "https://kineticwebdesigns.co.uk/m/gilmour-glass/")
+    nxt = agents.next_builds(b)
+    assert [(i["name"], i["builder"]) for i in nxt] == [("Dee Barbers", "Iris")]
+    assert not agents.queue_build(b, "bark", "Gilmour Glass")  # built already
+    assert "Waiting: 1 DM" in agents.build_line(b)
+
+
+def test_builders_top_up_email_then_dm(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from hq import agents, outbox
+    from hq.brain import Brain
+    b = Brain(tmp_path / "b.db")
+    monkeypatch.setattr(outbox, "limited_companies", lambda brain: set())
+    monkeypatch.setattr(outbox, "candidates", lambda s, ltd: [{"id": 1, "name": "A Ltd"}, {"id": 2, "name": "B Ltd"}])
+    monkeypatch.setattr(outbox, "sole_traders", lambda s, ltd: [{"id": 3, "name": "C Cuts"}, {"id": 4, "name": "D Nails"}])
+    b.set("ready.2", "https://x/")
+    agents.queue_build(b, "bark", "Gilmour Glass")
+    assert agents.top_up_builds(SimpleNamespace(brain=b, settings=None), waiting=3) == 2
+    got = agents.next_builds(b)
+    assert [i["name"] for i in got] == ["Gilmour Glass", "A Ltd", "C Cuts"]
+    agents.build_done(b, got[1]["key"], "https://kineticwebdesigns.co.uk/m/a-ltd/")
+    assert b.get("ready.1") == "https://kineticwebdesigns.co.uk/m/a-ltd/"

@@ -409,9 +409,13 @@ async def designer(ctx: Ctx) -> str:
     Bark has no API, so the daily scan runs in the owner's Chrome (the "Bark daily" task) and reports here with
     bark_report(); Iris shows where it's up to and warns when a day is missed."""
     b = ctx.brain
+    try:
+        await asyncio.to_thread(top_up_builds, ctx)
+    except Exception as exc:
+        b.set("builds.topup_error", repr(exc)[:200])
     last = b.get("bark.last") or {}
     if not last:
-        return "waiting to start: Bark sign-in on Claude's Chrome tab and a credit choice from the owner"
+        return "waiting to start: Bark sign-in on Claude's Chrome tab. " + build_line(b)
     from hq import outbox
     now = outbox.uk_now()
     today = now.strftime("%Y-%m-%d")
@@ -420,7 +424,86 @@ async def designer(ctx: Ctx) -> str:
         import alerts
         await alerts.push(ctx.settings, "Iris: Bark hasn't been scanned yet today. Is Chrome open and signed in to Bark?", "lead")
     return (f"Bark {last.get('day')}: {last.get('replied', 0)} replied with mock-ups, {last.get('care', 0)} care-plan "
-            f"messages, {last.get('skipped', 0)} skipped" + (f". {last['note']}" if last.get("note") else ""))
+            f"messages, {last.get('skipped', 0)} skipped" + (f". {last['note']}" if last.get("note") else "")
+            + ". " + build_line(b))
+
+
+# Owner, 30 Nov 2026: "give Iris 3 assistant builders so 4 mock-ups are built at once. Bark and lead-site mock-ups
+# first, then email leads, then Instagram DM leads." Leads wait in one queue; the builder run takes the top 4.
+BUILDERS = ("Iris", "Ivy", "Isla", "Indie")  # Iris leads; Ivy, Isla and Indie are her assistant builders
+BUILD_ORDER = {"bark": 0, "lead_site": 0, "email": 1, "dm": 2}
+
+
+def queue_build(b, source: str, name: str, ref: str = "", note: str = "") -> bool:
+    """Puts a lead in the mock-up queue. source: bark, lead_site, email or dm. False if it's already queued or built."""
+    if source not in BUILD_ORDER:
+        raise ValueError(f"unknown mock-up source {source!r}")
+    import time as _time
+    key = f"{source}:{(ref or name).strip().lower()}"
+    q = b.get("builds.queue") or []
+    if any(i["key"] == key for i in q) or b.get(f"builds.done.{key}"):
+        return False
+    q.append({"key": key, "source": source, "name": name, "ref": ref, "note": note[:300], "added": _time.time()})
+    b.set("builds.queue", q)
+    return True
+
+
+def next_builds(b, n: int = len(BUILDERS)) -> list[dict]:
+    """The next n leads to build, one per builder: Bark and lead-site first, then email, then Instagram DM; oldest
+    first within each. Each comes back with the builder it's given to and is marked as being built."""
+    q = sorted(b.get("builds.queue") or [], key=lambda i: (BUILD_ORDER[i["source"]], i["added"]))
+    busy = b.get("builds.active") or {}
+    free = [w for w in BUILDERS if w not in busy]
+    picked = [i for i in q if i["key"] not in {a["key"] for a in busy.values()}][:min(n, len(free))]
+    for w, i in zip(free, picked):
+        busy[w] = {**i, "builder": w}
+    b.set("builds.active", busy)
+    return [busy[w] for w in free[:len(picked)]]
+
+
+def build_done(b, key: str, link: str = "") -> None:
+    """A builder finished (link) or gave up (no link): the lead leaves the queue and its builder is free again."""
+    b.set("builds.queue", [i for i in b.get("builds.queue") or [] if i["key"] != key])
+    busy = b.get("builds.active") or {}
+    who = next((w for w, i in busy.items() if i["key"] == key), "")
+    busy.pop(who, None)
+    b.set("builds.active", busy)
+    if link:
+        b.set(f"builds.done.{key}", link)
+        src, ref = key.split(":", 1)
+        if src in ("email", "dm") and ref.isdigit():  # where Vera (emails) and Blade (DMs) look for a finished page
+            b.set(f"ready.{ref}", link)
+    b.log("designer", f"{who or 'A builder'} {'built' if link else 'held back'} {key.split(':', 1)[1]}"
+                      + (f": {link}" if link else ""), "win" if link else "warn")
+
+
+def top_up_builds(ctx: Ctx, waiting: int = 8) -> int:
+    """Keeps the builders fed when Bark and the lead sites are quiet: email leads (Vera's candidates with no page yet),
+    then Instagram DM leads. Bark and lead-site leads are queued by the scan as they come in and still go first."""
+    from hq import outbox
+    b, s = ctx.brain, ctx.settings
+    have = len(b.get("builds.queue") or [])
+    added = 0
+    ltd = outbox.limited_companies(b)
+    for src, leads in (("email", outbox.candidates(s, ltd)), ("dm", outbox.sole_traders(s, ltd))):
+        for lead in leads:
+            if have + added >= waiting:
+                return added
+            if b.get(f"ready.{lead['id']}") or b.get(f"skip.{lead['id']}") or b.get(f"ig.none.{lead['id']}"):
+                continue
+            added += queue_build(b, src, lead["name"], str(lead["id"]))
+    return added
+
+
+def build_line(b) -> str:
+    """Iris's status: who's building what, and how many are waiting, by kind."""
+    busy = b.get("builds.active") or {}
+    q = [i for i in b.get("builds.queue") or [] if i["key"] not in {a["key"] for a in busy.values()}]
+    waits = {k: sum(i["source"] in ks for i in q) for k, ks in
+             (("Bark/lead-site", ("bark", "lead_site")), ("email", ("email",)), ("DM", ("dm",)))}
+    now = "; ".join(f"{w}: {i['name']}" for w, i in busy.items()) or "all 4 builders free"
+    left = ", ".join(f"{v} {k}" for k, v in waits.items() if v) or "nothing"
+    return f"Building: {now}. Waiting: {left}."
 
 
 def bark_report(b, replied: int, care: int, skipped: int, note: str = "") -> None:
@@ -1184,8 +1267,9 @@ def roster() -> list[Agent]:
               "Double-checks every email (house rules plus a strict AI editor) and sends the ones that pass, within safe daily limits.",
               every=15, hours=(9, 18), run=warden),
         Agent("designer", "Iris", "Bark Assistant", "🎨", "#f4a261",
-              "Every day: scans Bark leads, builds a mock-up for each lead that wants a website and replies with it; "
-              "tells expired or hired leads about our care plan.",
+              "Scans Bark and the lead sites, replies with a mock-up, tells expired or hired leads about our care plan. "
+              "With her 3 assistant builders (Ivy, Isla, Indie) she builds 4 mock-ups at once: Bark and lead sites "
+              "first, then email leads, then Instagram DMs.",
               every=60, hours=(8, 20), run=designer),
         Agent("payments", "Penny", "Payments", "💷", "#22c55e",
               "Watches card payments: deposit paid, start the project; finished, send the final payment link.",
