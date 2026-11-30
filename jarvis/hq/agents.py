@@ -524,7 +524,8 @@ async def reviews(ctx: Ctx) -> str:
     since = int(_time.time() * 1000) - 14 * 86400000
     rows = await asyncio.to_thread(kinetic_site.wrangler,
                                    "SELECT id, item, email, name, created FROM card_payments "
-                                   f"WHERE created > {since} AND livemode = 1 AND (item LIKE '%_final' OR item LIKE '%_full')")
+                                   f"WHERE created > {since} AND livemode = 1")  # no quotes reach the shell
+    rows = [r for r in rows if str(r.get("item") or "").endswith(("_final", "_full"))]
     names = {i[0]: i[1] for i in payitems.ITEMS}
     n = 0
     for r in rows:
