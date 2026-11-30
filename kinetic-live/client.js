@@ -38,14 +38,16 @@ window.KC = (() => {
     const plan = q.get("plan");
     if (PLAN_NAMES[plan]) {
       const p = $("#plan"); p.textContent = "You're choosing: " + PLAN_NAMES[plan]; show(p, true);
-      $("#why").textContent = "Sign in, or create your account, then you'll go straight to the secure payment page.";
+      $("#why").textContent = "First create your login (or sign in), so you can sign in any time to send changes, see "
+        + "receipts or cancel your plan. Then you'll go straight to the secure payment page.";
     }
     if (q.get("e")) showErr(q.get("e"));
     const who = await me();
     if (who.signedIn) { location.replace(next); return; }
     loadGoogle(who.googleClientId, next);
 
-    let mode = q.get("new") === "1" ? "new" : "in";
+    // owner, 30 Nov 2026: someone about to subscribe starts on "Create account", so they have a login to cancel with
+    let mode = q.get("new") === "1" || (PLAN_NAMES[plan] && q.get("new") !== "0") ? "new" : "in";
     const setMode = m => {
       mode = m; showErr("");
       $("#tab-in").setAttribute("aria-selected", String(m === "in"));

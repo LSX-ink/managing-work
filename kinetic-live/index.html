@@ -1414,7 +1414,7 @@ dialog.legal .legal-x { position: absolute; top: 0; right: 0; }
         <dl id="q-lines"></dl>
         <small id="q-time">Ready in 2 to 4 weeks</small>
         <small class="vat-note">This is the full price. We are not VAT registered, so no VAT is added.</small>
-        <a class="btn" href="#vision">Add to my brief</a>
+        <a class="btn" href="#vision" id="q-cta">Add to my brief</a>
       </aside>
     </div>
   </div>
@@ -1649,9 +1649,6 @@ dialog.legal .legal-x { position: absolute; top: 0; right: 0; }
   const BRIEF_ENDPOINT = "/api/brief";
   // Stripe links for the client area: a Payment Link for the monthly plan and the customer portal sign-in link.
   // Empty: the buttons open an email to us instead.
-  const PLAN_SUBSCRIBE_LINK = "https://buy.stripe.com/8x2eVe3klezJ50Z1vk7wA00";
-  const PLAN_SUBSCRIBE_BUSINESS = "https://buy.stripe.com/14A7sMg77ajt3WVde27wA01";
-  const PLAN_SUBSCRIBE_SHOP = "https://buy.stripe.com/dRm3cwaMNbnx2SRgqe7wA02";
   const PLAN_PORTAL_LINK = "";
   const mailto = subject => "mailto:alfredw.lsx@gmail.com?subject=" + encodeURIComponent(subject);
   // owner, 16 Nov 2026: clients sign in (email link or Google) before they can buy; /api/client/buy then sends
@@ -3132,10 +3129,13 @@ dialog.legal .legal-x { position: absolute; top: 0; right: 0; }
         (once ? `<dt>Deposit for the one-off add-ons (50%)</dt><dd>${money(once / 2)}</dd>` : "") +
         `<dt>Contract</dt><dd>None: cancel any time</dd>`;
       $("#care-price").textContent = `${money(carePrice())}/mo`;
-      $("#q-time").textContent = "Starts as soon as you sign up";
+      $("#q-time").textContent = "Starts as soon as you sign up. You'll create your login first, so you can sign in and cancel any time.";
+      const cta = $("#q-cta"); cta.textContent = "Sign up for " + money(p.price) + " a month";
+      cta.href = "/api/client/buy?plan=" + ({ maint_starter: "single", maint_business: "five", maint_large: "more" }[p.id]);
       state.total = p.price; summary(); return;
     }
     totalSuffix = "";
+    if ($("#q-cta")) { $("#q-cta").textContent = "Add to my brief"; $("#q-cta").href = "#vision"; }
     const lines = [[p.name, p.price]];
     if (discountFor(p)) lines.push([discountName(p), -discountFor(p)]);
     ADDONS.forEach(a => { const q = state.addons[a.id]; if (q) lines.push([a.name + (a.per ? ` × ${q}` : ""), a.price * (a.per ? q : 1)]); });
