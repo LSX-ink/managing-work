@@ -486,8 +486,8 @@ def _clock_reminder(m: re.Match, settings: Settings) -> str:
         at += dt.timedelta(days=(weekday - now.weekday()) % 7)
         if at <= now or ("next" in day and at.date() == now.date()):
             at += dt.timedelta(days=7)
-    elif day == "tomorrow" or (not day and at <= now):  # "at 7 am" said in the evening means tomorrow
-        at += dt.timedelta(days=1)
+    elif (day == "tomorrow" and not small_hours_morning(now, at)) or (not day and at <= now):
+        at += dt.timedelta(days=1)  # "at 7 am" said in the evening means tomorrow
     try:
         return reminders.add(settings, at.strftime("%Y-%m-%d %H:%M"), m.group("what").strip(),
                              now=now).replace("remind them", "remind you")
@@ -584,6 +584,12 @@ _ALARM_SKIP = re.compile(_NAME + r"(?:skip (?:tomorrow'?s|the next|my next|my|th
                          r"I'?m having a lie[- ]in tomorrow)" + _END, re.I)
 
 
+def small_hours_morning(now: dt.datetime, at: dt.datetime) -> bool:
+    """Before 5 am, 'tomorrow' at a morning time means the coming morning (still today's date): at half past
+    midnight, 'set an alarm for 7 am tomorrow' is in six and a half hours, not thirty."""
+    return now.hour < 5 and at.date() == now.date() and at > now and at.hour < 12
+
+
 def _alarm_more(said: str, settings: Settings, now: dt.datetime | None = None) -> str | None:
     """'How long until my alarm?', 'how much sleep will I get?' and 'skip tomorrow's alarm' (a weekday alarm
     carries on the day after; a one-off alarm for tomorrow is cancelled)."""
@@ -601,7 +607,7 @@ def _alarm_more(said: str, settings: Settings, now: dt.datetime | None = None) -
         sleep = "sleep" in said.lower()
         return (f"{'You can get' if sleep else 'Your alarm goes off in'} {wait}{' of sleep' if sleep else ''}, "
                 f"{'until your alarm ' if sleep else ''}{reminders.spoken_time(at, now)}.")
-    tomorrow = now.date() + dt.timedelta(days=1)
+    tomorrow = now.date() + dt.timedelta(days=0 if now.hour < 5 else 1)  # in the small hours: the coming morning
     target = [r for r in alarms if reminders.parse_when(r["at"]).date() == tomorrow]
     if not target:
         return f"You haven't got an alarm tomorrow. Your next one is {reminders.spoken_time(reminders.parse_when(alarms[0]['at']), now)}."
@@ -638,8 +644,8 @@ def _alarm_answer(said: str, settings: Settings, now: dt.datetime | None = None)
             at += dt.timedelta(days=(weekday - now.weekday()) % 7)
             if at <= now:
                 at += dt.timedelta(days=7)
-        elif day.startswith("tomorrow") or at <= now:  # an alarm for 7 said at night is for tomorrow morning
-            at += dt.timedelta(days=1)
+        elif (day.startswith("tomorrow") and not small_hours_morning(now, at)) or at <= now:
+            at += dt.timedelta(days=1)  # an alarm for 7 said at night is for tomorrow morning
         rep = (m["rep"] or "").lower().replace(" ", "")
         repeat = "weekdays" if "weekday" in rep else "daily" if rep else "once"
         text = ALARM + (f": {m['what'].strip()}" if m["what"] else "")

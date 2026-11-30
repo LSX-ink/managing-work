@@ -248,7 +248,7 @@ def tool_definitions() -> list[dict]:
 def run_tool(name: str, args: dict, settings: Settings, http=None) -> str:
     if not enabled(settings):
         return "My long-term memory is turned off (JARVIS_ALFRED_MEM)."
-    action = args.get("action")
+    action = args.get("action") or ("search" if args.get("query") else "recent")  # 30 Nov 2026: often left out
     limit = min(max(int(args.get("limit") or 8), 1), 25)
     if action == "search":
         return search(settings, args.get("query", ""), limit)
