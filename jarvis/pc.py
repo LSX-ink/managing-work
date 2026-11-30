@@ -64,7 +64,9 @@ def tool_definitions() -> list[dict]:
         },
         {
             "name": "media_control",
-            "description": "Control media playback and volume, or lock the screen.",
+            "description": "Control the music or video playing on the PC (play, pause, skip, volume), or lock the "
+                           "screen. Not for the user's bots (Hawk, Vera, Reel and the other HQ agents): pausing or "
+                           "starting those is alfred_bots.",
             "input_schema": {
                 "type": "object",
                 "properties": {
