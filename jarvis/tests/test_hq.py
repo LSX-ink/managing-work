@@ -46,7 +46,7 @@ def test_time_slots_run_once_per_slot(tmp_path):
 
 def test_roster_has_nine_distinct_agents():
     keys = [a.key for a in roster()]
-    assert len(keys) == len(set(keys)) == 9 and {"warden", "designer"} <= set(keys) and all(a.run for a in roster())
+    assert len(keys) == len(set(keys)) == 12 and {"warden", "designer", "payments", "client_care", "reviews"} <= set(keys) and all(a.run for a in roster())
 
 
 def test_vera_holds_back_bad_emails():
@@ -543,3 +543,23 @@ def test_vera_blocks_not_interested_declined_and_opted_out(tmp_path, monkeypatch
     b.set("warden.manual", [{"name": "Grand Barbers", "to": "info@grandbarbers.ie", "subject": "s", "body": "b"}])
     notes = asyncio.run(agents._send_manual(ctx))
     assert sent == [] and "blocked" in notes[0]
+
+
+def test_penny_tells_deposit_final_and_unknown_once(tmp_path):
+    from hq.agents import payment_notes
+    b = Brain(tmp_path / "brain.db")
+    rows = [{"id": "cs_1", "item": "logo_deposit", "email": "v@x.com", "name": "Victoria", "amount": 7500},
+            {"id": "cs_2", "item": "business_final", "email": "a@x.com", "name": "Al", "amount": 44750},
+            {"id": "cs_3", "item": None, "email": "c@x.com", "name": "", "amount": 18000}]
+    notes = payment_notes(rows, b)
+    assert notes[0].startswith("DEPOSIT PAID £75: Victoria") and "buy.stripe.com/14AcN6dYZ8bl797b5U7wA0k" in notes[0]
+    assert notes[1].startswith("FINAL PAYMENT £447.50") and "Business website" in notes[1]
+    assert "Copywriting" in notes[2] and "Extra pages" in notes[2]
+    assert payment_notes(rows, b) == []  # each payment told once
+
+
+def test_star_review_request_is_ours():
+    from hq.agents import review_request
+    subject, body = review_request("Victoria Gilmour", "Logo design")
+    assert body.startswith("Hi Victoria,") and "your logo design" in body and "Kinetic Web Designs" in body
+    assert "Claude" not in body and "Alfred" not in body

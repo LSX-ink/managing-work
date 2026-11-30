@@ -130,9 +130,7 @@ def ask_claude_cli(prompt: str) -> str:
 async def guardian(ctx: Ctx) -> str:
     """Checks every part of the machine is up and says when something changes."""
     s, b, http = ctx.settings, ctx.brain, ctx.http
-    try:  # owner, 30 Nov 2026: client change requests are done within 2 hours, so the phone is told
-        for note in await change_alarm(ctx):
-            b.log("guardian", note, "warn")
+    try:  # (change-request alarms moved to Haven, 30 Nov 2026)
         for note in await free_form_yeses(ctx):
             b.log("warden", note, "win")
     except Exception as exc:
@@ -203,11 +201,6 @@ async def analyst(ctx: Ctx) -> str:
     """The money and the numbers: site sign-ups, briefs, payments and this week's five numbers."""
     import kinetic_briefing as kb
     s, b = ctx.settings, ctx.brain
-    try:  # owner, 30 Nov 2026: on the 1st, each subscriber gets last month's report
-        for note in await monthly_reports(ctx):
-            b.log("analyst", note, "win")
-    except Exception as exc:
-        b.log("analyst", f"couldn't send the monthly reports: {exc!r}"[:300], "warn")
     data = await asyncio.to_thread(kb.gather, s)
     text = kb.short_text(s, data)
     b.set("numbers.briefing", text)
@@ -411,9 +404,139 @@ async def push_dms(s: Settings, items: list) -> None:
 
 
 async def designer(ctx: Ctx) -> str:
-    """Iris: upgrades every mock-up already sent out to the latest design (hq/mockup.VERSION), three a run,
-    re-checking each, so every link we've given anyone shows our best work and gets every new feature."""
-    return "paused: links already sent stay exactly as the owner sent them (owner, 26 Oct 2026)"
+    """Iris, Bark assistant (owner, 30 Nov 2026: "make iris an assistant", "scan and respond everyday"; "the leads that
+    want something create a mock up for them and send it alongside"; expired or hired leads hear about the care plan).
+    Bark has no API, so the daily scan runs in the owner's Chrome (the "Bark daily" task) and reports here with
+    bark_report(); Iris shows where it's up to and warns when a day is missed."""
+    b = ctx.brain
+    last = b.get("bark.last") or {}
+    if not last:
+        return "waiting to start: Bark sign-in on Claude's Chrome tab and a credit choice from the owner"
+    from hq import outbox
+    now = outbox.uk_now()
+    today = now.strftime("%Y-%m-%d")
+    if last.get("day") != today and now.hour >= 12 and b.get("bark.missed") != today:
+        b.set("bark.missed", today)
+        import alerts
+        await alerts.push(ctx.settings, "Iris: Bark hasn't been scanned yet today. Is Chrome open and signed in to Bark?", "lead")
+    return (f"Bark {last.get('day')}: {last.get('replied', 0)} replied with mock-ups, {last.get('care', 0)} care-plan "
+            f"messages, {last.get('skipped', 0)} skipped" + (f". {last['note']}" if last.get("note") else ""))
+
+
+def bark_report(b, replied: int, care: int, skipped: int, note: str = "") -> None:
+    """The daily Bark run records what it did, for Iris and the owner."""
+    from hq import outbox
+    b.set("bark.last", {"day": outbox.uk_now().strftime("%Y-%m-%d"), "replied": replied, "care": care,
+                        "skipped": skipped, "note": note[:300]})
+    b.log("designer", f"Bark: {replied} replied with mock-ups, {care} care-plan messages, {skipped} skipped"
+                      + (f". {note}" if note else ""), "win" if replied or care else "info")
+
+
+def _money(pence: int) -> str:
+    return f"£{pence / 100:,.2f}".replace(".00", "")
+
+
+def payment_notes(rows: list[dict], b) -> list[str]:
+    """Penny: what to tell the owner about each new card payment, once each (owner, 30 Nov 2026: every service
+    payable in full, or as a deposit then a final payment)."""
+    from hq import payitems
+    names = {i[0]: i for i in payitems.ITEMS}
+    out = []
+    for r in rows:
+        pid = r.get("id")
+        if not pid or b.get(f"penny.seen.{pid}"):
+            continue
+        b.set(f"penny.seen.{pid}", True)
+        who = r.get("name") or r.get("email") or "Someone"
+        email = r.get("email") or "no email"
+        it = names.get(r.get("item") or "")
+        pence = int(r.get("amount") or 0)
+        amount = _money(pence)
+        if not it:
+            guess = ", ".join(sorted({f"{i[1]} ({i[2]})" for i in payitems.matches(pence)})) or "not one of our prices"
+            out.append(f"PAID {amount} by card: {who} ({email}). Could be: {guess}. Check Stripe.")
+        elif it[2] == "deposit":
+            out.append(f"DEPOSIT PAID {amount}: {who} ({email}) for {it[1]}. Start their project. "
+                       f"When it's finished, send them the final payment link: {payitems.final_link(it[0])}")
+        elif it[2] == "final":
+            out.append(f"FINAL PAYMENT {amount}: {who} ({email}) has paid off {it[1]}. Star will draft their review request.")
+        elif it[2] == "monthly":
+            out.append(f"NEW MONTHLY {amount}: {who} ({email}) added {it[1]}.")
+        else:
+            out.append(f"PAID IN FULL {amount}: {who} ({email}) for {it[1]}. Start their project.")
+    return out
+
+
+async def payments(ctx: Ctx) -> str:
+    """Penny: watches card payments on the website and tells the owner's phone about each one."""
+    import time as _time
+    import alerts
+    import kinetic_site
+    since = int(_time.time() * 1000) - 14 * 86400000
+    rows = await asyncio.to_thread(kinetic_site.wrangler,
+                                   "SELECT id, item, email, name, amount, created FROM card_payments "
+                                   f"WHERE created > {since} AND livemode = 1 ORDER BY created")
+    notes = payment_notes(rows, ctx.brain)
+    for n in notes:
+        await alerts.push(ctx.settings, n, "lead")
+        ctx.brain.log("payments", n, "win")
+    return f"{len(notes)} new payment{'s' if len(notes) != 1 else ''}" if notes else "no new card payments"
+
+
+async def client_care(ctx: Ctx) -> str:
+    """Haven: client change requests done within 2 hours (alarms to the phone), and on the 1st each subscriber's
+    monthly report (owner, 30 Nov 2026)."""
+    b, notes = ctx.brain, []
+    try:
+        for note in await change_alarm(ctx):
+            b.log("client_care", note, "warn")
+            notes.append(note)
+    except Exception as exc:
+        b.set("changes.last_error", repr(exc)[:200])
+    try:
+        for note in await monthly_reports(ctx):
+            b.log("client_care", note, "win")
+    except Exception as exc:
+        b.log("client_care", f"couldn't send the monthly reports: {exc!r}"[:300], "warn")
+    return f"{len(notes)} change-request alerts" if notes else "no change requests need you"
+
+
+def review_request(name: str, item: str) -> tuple[str, str]:
+    """Star: the thank-you and review request a client gets once their work is paid off. The owner sends it."""
+    first = name.split()[0] if name and name.split() else ""
+    return ("Thank you, and a quick favour", "\n".join([
+        f"Hi{' ' + first if first else ''},", "",
+        f"Thank you for choosing us for your {item[:1].lower() + item[1:]}. It was a pleasure working with you.", "",
+        "If you're happy with it, would you reply with a sentence or two about working with us? With your OK we'd "
+        "like to show it on our website.", "",
+        "Whatever you'd like changed later, send it from your account: https://kineticwebdesigns.co.uk/account/", "",
+        "Thanks,", "Kinetic Web Designs", "https://kineticwebdesigns.co.uk"]))
+
+
+async def reviews(ctx: Ctx) -> str:
+    """Star: when a client pays off their work (a final payment or pay in full), drafts the thank-you and review
+    request and puts it on the owner's phone. Client emails only go when the owner says send."""
+    import time as _time
+    import alerts
+    import kinetic_site
+    from hq import payitems
+    b = ctx.brain
+    since = int(_time.time() * 1000) - 14 * 86400000
+    rows = await asyncio.to_thread(kinetic_site.wrangler,
+                                   "SELECT id, item, email, name, created FROM card_payments "
+                                   f"WHERE created > {since} AND livemode = 1 AND (item LIKE '%_final' OR item LIKE '%_full')")
+    names = {i[0]: i[1] for i in payitems.ITEMS}
+    n = 0
+    for r in rows:
+        if b.get(f"star.drafted.{r['id']}") or not r.get("email"):
+            continue
+        b.set(f"star.drafted.{r['id']}", True)
+        subject, body = review_request(r.get("name") or "", names.get(r.get("item"), "website"))
+        b.set(f"star.draft.{r['id']}", {"to": r["email"], "subject": subject, "body": body})
+        await alerts.push(ctx.settings, f"Star: review request ready for {r.get('name') or r['email']} ({r['email']}). "
+                                        f"Say send and it goes.\n\nSubject: {subject}\n\n{body}", "lead")
+        n += 1
+    return f"{n} review request{'s' if n != 1 else ''} drafted for you to send" if n else "no finished projects to ask yet"
     import kinetic_store as st
     from hq import mockup, outbox
     s, b = ctx.settings, ctx.brain
@@ -1059,8 +1182,17 @@ def roster() -> list[Agent]:
         Agent("warden", "Vera", "Quality Control", "🔍", "#a78bfa",
               "Double-checks every email (house rules plus a strict AI editor) and sends the ones that pass, within safe daily limits.",
               every=15, hours=(9, 18), run=warden),
-        Agent("designer", "Iris", "Designer", "🎨", "#f4a261",
-              "Builds every mock-up from the shop's own Google photos, hours and reviews, shows what their current site "
-              "costs them, then checks it on a phone and a laptop before anyone sees it.",
-              every=30, hours=(8, 20), run=designer),
+        Agent("designer", "Iris", "Bark Assistant", "🎨", "#f4a261",
+              "Every day: scans Bark leads, builds a mock-up for each lead that wants a website and replies with it; "
+              "tells expired or hired leads about our care plan.",
+              every=60, hours=(8, 20), run=designer),
+        Agent("payments", "Penny", "Payments", "💷", "#22c55e",
+              "Watches card payments: deposit paid, start the project; finished, send the final payment link.",
+              every=10, hours=(7, 23), run=payments),
+        Agent("client_care", "Haven", "Client Care", "🤝", "#38bdf8",
+              "Client change requests done within 2 hours, and each subscriber's monthly report on the 1st.",
+              every=5, run=client_care),
+        Agent("reviews", "Star", "Reviews", "⭐", "#facc15",
+              "When a client pays off their work, drafts their thank-you and review request for you to send.",
+              every=30, hours=(9, 20), run=reviews),
     ]
