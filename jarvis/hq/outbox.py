@@ -952,6 +952,11 @@ def free_offer_email(settings, p: dict, contact: str = "") -> tuple[str, str]:
              else "Google reviews")
     body = (f"Hi {contact or name + ' team'},\n\n"
             f"I came across {name} and your {stood} stood out. Your website isn't doing you justice yet: {free_issue(p)}\n\n"
+            # owner, 30 Nov 2026: we know they have a site; developers often build one and move on; we'll look
+            # after theirs and they just email what they need
+            "We know you already have a website, and I'm sure there are changes you'd like to make. Often the "
+            "developer who built a site moves on once it's live, so let us take care of yours: whatever you need, "
+            "just email us.\n\n"
             "We're Kinetic Web Designs, and we'd like to rebuild it for you for free. All we ask in return is permission "
             "to show the finished site in our portfolio. This is open to the first 100 businesses who say yes.\n\n"
             "We wouldn't want to build your website and then leave you to it. If you'd like us to make small changes so "
@@ -975,6 +980,8 @@ def free_offer_follow_up(settings, row: dict) -> tuple[str, str] | None:
             f"Just following up on my email about rebuilding the {name} website for free. All we ask in return is "
             "permission to show the finished site in our portfolio, and it's open to the first 100 businesses who say "
             "yes.\n\n"
+            "Whatever you decide, we're happy to look after your website for you: anything you need changed, just "
+            "email us.\n\n"
             "If you're interested, just reply \"yes\". You can see our work at kineticwebdesigns.co.uk and on Instagram "
             f"@kineticwebdesigns.\n\n{tail}")
     return possessive(f"Re: A free new website for {name}", name), possessive(body, name)
