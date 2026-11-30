@@ -205,4 +205,4 @@ def test_new_mail_is_announced(s, monkeypatch):
     finally:
         INBOX.pop()
     assert len(said) == 1 and said[0][1] == "email"
-    assert "new email from Sam: Website quote?" in said[0][0] and "email 5" in said[0][0]
+    assert "Sam may need our services: Website quote?" in said[0][0] and "email 5" in said[0][0]
