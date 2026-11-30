@@ -482,3 +482,23 @@ def test_cloud_backup_sending_days():
     friday = datetime(2026, 12, 4, 10, 0)
     assert cloud_backup.sending_days(friday) == [("2026-12-04", "first email"), ("2026-12-05", "follow-up")]
     assert cloud_backup.sending_days(friday.replace(hour=18)) == [("2026-12-05", "follow-up")]
+
+
+
+def test_change_request_alarms_new_soon_late_and_approved(tmp_path):
+    """Owner, 30 Nov 2026: client changes are done within 2 hours; the phone is told at each step, once."""
+    from hq import agents
+    b = Brain(tmp_path / "brain.db")
+    t0 = 1_800_000_000_000
+    row = {"id": 7, "website": "ace.example", "kind": "Wording", "status": "received", "due_at": t0 + 2 * 3600000}
+    first = agents.change_alarms([row], b, t0)
+    assert len(first) == 1 and "New change request #7" in first[0]
+    assert agents.change_alarms([row], b, t0 + 60000) == []  # told once
+    soon = agents.change_alarms([row], b, t0 + 95 * 60000)
+    assert len(soon) == 1 and "30 minutes left" in soon[0]
+    late = agents.change_alarms([row], b, t0 + 125 * 60000)
+    assert len(late) == 1 and "past its 2 hours" in late[0]
+    again = agents.change_alarms([{**row, "status": "revise", "due_at": t0 + 5 * 3600000}], b, t0 + 3 * 3600000)
+    assert len(again) == 1 and "More changes asked" in again[0]
+    ok = agents.change_alarms([{**row, "status": "approved"}], b, t0 + 6 * 3600000)
+    assert len(ok) == 1 and "APPROVED" in ok[0]

@@ -130,6 +130,11 @@ def ask_claude_cli(prompt: str) -> str:
 async def guardian(ctx: Ctx) -> str:
     """Checks every part of the machine is up and says when something changes."""
     s, b, http = ctx.settings, ctx.brain, ctx.http
+    try:  # owner, 30 Nov 2026: client change requests are done within 2 hours, so the phone is told
+        for note in await change_alarm(ctx):
+            b.log("guardian", note, "warn")
+    except Exception as exc:
+        b.set("changes.last_error", repr(exc)[:200])
     try:  # Vera's cloud backup: the PC is alive, and what the cloud sent while it was off gets recorded
         from hq import cloud_backup
         await cloud_backup.heartbeat(ctx)
@@ -678,6 +683,48 @@ def barber_allowed(b) -> bool:
     """At most one barbershop in any BARBER_EVERY first emails in a row."""
     recent = b.get("warden.first_kinds", []) or []
     return not any(recent[-(BARBER_EVERY - 1):])
+
+
+def change_alarms(rows: list[dict], b, now_ms: int) -> list[str]:
+    """What to tell the owner about clients' change requests (owner, 30 Nov 2026: "any changes you want we will be able
+    to make the changes for you within 2 hours"): a new one, 30 minutes left, late, and approved (put it live). Each
+    once; a request sent back for more changes gets a fresh 2 hours."""
+    from datetime import datetime
+    out = []
+    when = lambda ms: datetime.fromtimestamp(ms / 1000).strftime("%H:%M")
+    for r in rows:
+        rid, status, due = r.get("id"), r.get("status"), r.get("due_at") or 0
+        what = f"#{rid} ({r.get('kind') or 'change'} for {r.get('website') or 'a client'})"
+        if status in ("received", "in progress", "revise") and due:
+            if b.get(f"changes.new.{rid}.{due}") is None:
+                b.set(f"changes.new.{rid}.{due}", True)
+                again = "More changes asked on" if status == "revise" else "New change request"
+                out.append(f"{again} {what}. Send the preview by {when(due)}: owner area, Change requests.")
+            elif 0 < due - now_ms <= 30 * 60000 and not b.get(f"changes.soon.{rid}.{due}"):
+                b.set(f"changes.soon.{rid}.{due}", True)
+                out.append(f"30 minutes left on {what}: the preview is due at {when(due)}.")
+            elif due < now_ms and not b.get(f"changes.late.{rid}.{due}"):
+                b.set(f"changes.late.{rid}.{due}", True)
+                out.append(f"{what} is past its 2 hours (due {when(due)}). Send the preview as soon as you can.")
+        if status == "approved" and not b.get(f"changes.approved.{rid}"):
+            b.set(f"changes.approved.{rid}", True)
+            out.append(f"{what} was APPROVED by the client: put it live, then press \"It's live\" in the owner area.")
+    return out
+
+
+async def change_alarm(ctx: Ctx) -> list[str]:
+    """Reads open change requests from the website's database and pushes each alarm to the owner's phone."""
+    import time as _time
+    import alerts
+    import kinetic_site
+    since = int(_time.time() * 1000) - 3 * 86400000
+    rows = await asyncio.to_thread(kinetic_site.wrangler,
+                                   "SELECT id, website, kind, status, created_at, due_at, approved_at FROM change_requests "
+                                   f"WHERE live_at IS NULL AND created_at > {since}")
+    notes = change_alarms(rows, ctx.brain, int(_time.time() * 1000))
+    for note in notes:
+        await alerts.push(ctx.settings, note, "lead")
+    return notes
 
 
 def note_first_sent(b, p: dict) -> None:
