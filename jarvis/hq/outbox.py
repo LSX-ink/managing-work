@@ -661,6 +661,14 @@ def split_subject(body: str) -> tuple[str, str]:
 
 
 FOLLOW_US = "You can see more of our work, and follow us, on Instagram: https://www.instagram.com/kineticwebdesigns/"
+# owner, 30 Nov 2026: "make sure your email states what we do but in bold if you don't like our services you can
+# unsubscribe to our website maintenance list however I believe we can build a long lasting relationship making sure
+# your website matches your evolving business". ** marks the bold (alfred_mail sends it as bold).
+WHAT_WE_DO = ("What we do: Kinetic Web Designs designs and builds websites, online shops and Shopify stores for small "
+              "businesses, then looks after them with monthly care plans.")
+STAY_LINE = ("**If you don't like our services, you can unsubscribe from our website maintenance list at any time. "
+             "However, I believe we can build a long-lasting relationship, making sure your website matches your "
+             "evolving business.**")
 
 
 # owner, 15 Nov 2026: "if you already have a website and wish to make monthly changes wording design and adding
@@ -679,7 +687,7 @@ CHANGES_OFFER = ("Already have a website you're happy with? We can look after it
 def with_follow_us(body: str) -> str:
     """Every email invites them to follow us on Instagram (owner, 2 Nov 2026), just before the sign-off, after the
     £20-a-month changes offer (owner, 15 Nov 2026)."""
-    extra = "".join(t + "\n\n" for t in (CHANGES_OFFER, FOLLOW_US) if t not in body)
+    extra = "".join(t + "\n\n" for t in (WHAT_WE_DO, CHANGES_OFFER, FOLLOW_US, STAY_LINE) if t not in body)
     if not extra:
         return body
     i = body.find("Thanks,")
@@ -784,7 +792,7 @@ async def ai_check(ctx, p: dict, subject: str, body: str) -> tuple[bool, str]:
               "it is addressed to the right business; every claim about their website is plausible from the facts; "
               "it is polite, professional, honest and specific; British English; no made-up facts, prices or "
               "promises beyond: websites from £395 (or the local equivalent), half when we start building and half "
-              "once complete (a Shopify store redesign is from £595 or the local equivalent), a free home page mock-up we really made for them (its link is in the facts as free_mockup_we_made), 'see your design before you pay anything', anything about their current website taken from site_check (our automated check of it, which is real), the offer to look after a website they already have (monthly changes to the wording, design and pictures for £20 a month for a single page, £25 for up to 5 pages, £30 for more than 5 pages: our real hosting-and-care plans, owner 15-16 Nov 2026), the free website offer (owner, 24 Nov 2026, real: we rebuild the website of a business that has a weak one for free, in return for permission to show the finished site in our portfolio, open to the first 100 businesses who say yes; when the facts say free_offer is true, the email offers this instead of a mock-up and the website price, and needs no mock-up link; it still includes the care plan line 'business websites starting at £25 a month', which is expected and fine), the care plan line 'business websites starting at £25 a month' (our real plan for a website of up to 5 pages), our free-offer form at kineticwebdesigns.co.uk/free/ (real, owner 30 Nov 2026), that we make the changes a business asks for within 2 hours of them emailing us, send them a preview first, and only put the changes live once they're happy (owner, 30 Nov 2026, real), an invitation to follow "
+              "once complete (a Shopify store redesign is from £595 or the local equivalent), a free home page mock-up we really made for them (its link is in the facts as free_mockup_we_made), 'see your design before you pay anything', anything about their current website taken from site_check (our automated check of it, which is real), the offer to look after a website they already have (monthly changes to the wording, design and pictures for £20 a month for a single page, £25 for up to 5 pages, £30 for more than 5 pages: our real hosting-and-care plans, owner 15-16 Nov 2026), the free website offer (owner, 24 Nov 2026, real: we rebuild the website of a business that has a weak one for free, in return for permission to show the finished site in our portfolio, open to the first 100 businesses who say yes; when the facts say free_offer is true, the email offers this instead of a mock-up and the website price, and needs no mock-up link; it still includes the care plan line 'business websites starting at £25 a month', which is expected and fine), the care plan line 'business websites starting at £25 a month' (our real plan for a website of up to 5 pages), our free-offer form at kineticwebdesigns.co.uk/free/ (real, owner 30 Nov 2026), a 'What we do' line describing our websites, online shops, Shopify stores and monthly care plans, the line about unsubscribing from our website maintenance list and building a long-lasting relationship (owner, 30 Nov 2026, real; ** marks bold text), that we make the changes a business asks for within 2 hours of them emailing us, send them a preview first, and only put the changes live once they're happy (owner, 30 Nov 2026, real), an invitation to follow "
               "Kinetic Web Designs on Instagram (instagram.com/kineticwebdesigns, our real account); it is signed by "
               "Alfred; it has an opt-out line. (30 Nov 2026: everything in the list above is ALLOWED, not required: never hold an email because one of those things is missing. What is required is only the right business, honest claims, signed by Alfred and an opt-out line.) Our own phone number and website in the signature are real (8 Nov 2026: "
               "follow-ups were held for them); our own postal address in the signature is real and allowed (US and Canadian law require one, so emails to the US and Canada carry it; 17 Nov 2026: one was wrongly held for it), and 'from about £395' or its local equivalent is fine. A price in the business's own currency (e.g. $499 or €459) is the "
@@ -982,7 +990,7 @@ def free_offer_email(settings, p: dict, contact: str = "") -> tuple[str, str]:
             "business websites starting at £25 a month.\n\n"
             "If you're interested, just reply \"yes\", or tell us about your business in two minutes here: "
             f"{free_form_link(name)}\n\nYou can see our work at kineticwebdesigns.co.uk and on Instagram "
-            f"@kineticwebdesigns.\n\n{tail}")
+            f"@kineticwebdesigns.\n\n{WHAT_WE_DO}\n\n{STAY_LINE}\n\n{tail}")
     return possessive(f"A free new website for {name}", name), possessive(body, name)
 
 
@@ -1004,7 +1012,7 @@ def free_offer_follow_up(settings, row: dict) -> tuple[str, str] | None:
             "live once you're happy.\n\n"
             "If you're interested, just reply \"yes\", or tell us about your business in two minutes here: "
             f"{free_form_link(name)}\n\nYou can see our work at kineticwebdesigns.co.uk and on Instagram "
-            f"@kineticwebdesigns.\n\n{tail}")
+            f"@kineticwebdesigns.\n\n{WHAT_WE_DO}\n\n{STAY_LINE}\n\n{tail}")
     return possessive(f"Re: A free new website for {name}", name), possessive(body, name)
 
 

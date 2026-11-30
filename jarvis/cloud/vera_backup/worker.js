@@ -57,21 +57,32 @@ function b64(text) {
   return btoa(String.fromCharCode(...new TextEncoder().encode(text)));
 }
 
+const BOLD = /\*\*([\s\S]+?)\*\*/g;
+const escHtml = (t) => t.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const b64lines = (t) => b64(t.replace(/\r?\n/g, "\r\n")).replace(/.{1,76}/g, "$&\r\n").trimEnd();
+
+// **bold** lines (owner, 30 Nov 2026) go as bold in an HTML part; the plain text loses the stars, like the PC's emails
 export function message({ from, fromName, to, subject, body }) {
   const enc = (s) => `=?UTF-8?B?${b64(s)}?=`;
-  const lines = body.replace(/\r?\n/g, "\r\n").split("\r\n").map((l) => (l.startsWith(".") ? "." + l : l));
-  return [
+  const head = [
     `From: ${fromName ? enc(fromName) + " " : ""}<${from}>`,
     `To: <${to}>`,
     `Subject: ${enc(subject)}`,
     `Date: ${new Date().toUTCString()}`,
     `Message-ID: <${crypto.randomUUID()}@${from.split("@")[1]}>`,
     "MIME-Version: 1.0",
-    "Content-Type: text/plain; charset=UTF-8",
-    "Content-Transfer-Encoding: base64",
-    "",
-    b64(lines.join("\r\n")).replace(/.{1,76}/g, "$&\r\n").trimEnd(),
-  ].join("\r\n");
+  ];
+  const text = body.replace(BOLD, "$1");
+  if (text === body) {
+    return [...head, "Content-Type: text/plain; charset=UTF-8", "Content-Transfer-Encoding: base64", "", b64lines(text)].join("\r\n");
+  }
+  const html = '<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.5;color:#222">' +
+    body.split("\n\n").map((p) => "<p>" + escHtml(p).replace(BOLD, "<b>$1</b>").replace(/\n/g, "<br>") + "</p>").join("") + "</div>";
+  const cut = "kinetic-" + crypto.randomUUID();
+  return [...head, `Content-Type: multipart/alternative; boundary="${cut}"`, "",
+    `--${cut}`, "Content-Type: text/plain; charset=UTF-8", "Content-Transfer-Encoding: base64", "", b64lines(text),
+    `--${cut}`, "Content-Type: text/html; charset=UTF-8", "Content-Transfer-Encoding: base64", "", b64lines(html),
+    `--${cut}--`].join("\r\n");
 }
 
 async function smtpSend(env, mail) {
