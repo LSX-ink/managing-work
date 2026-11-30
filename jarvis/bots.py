@@ -30,7 +30,9 @@ import screen
 from config import Settings
 
 NAMES = {"alfred_bots"}
-ACTIONS = ["list", "run", "check_video", "make_video", "render_queue", "log"]
+ACTIONS = ["list", "run", "status", "pause", "resume", "activity", "settings", "check_video", "make_video",
+           "render_queue", "log"]
+HQ_SETTINGS = ["trade", "drafts_per_day", "videos", "send_per_day", "free_offer", "free_offer_target"]
 KIND = "showme"
 screen.EXTRA_KINDS.add(KIND)
 HQ_URL = os.getenv("JARVIS_HQ_URL", "http://127.0.0.1:8341").rstrip("/")
@@ -392,6 +394,104 @@ async def run_hq(key: str, http: httpx.AsyncClient | None) -> str:
     return "Started. Its result shows in the HQ feed."
 
 
+# ---- full control of the HQ agents (owner, 30 Nov 2026: "Give Alfred full access and control of all bots") ---------
+
+async def _hq(method: str, path: str, http: httpx.AsyncClient | None, **kw):
+    client = http or httpx.AsyncClient()
+    try:
+        r = await client.request(method, f"{HQ_URL}{path}", timeout=20, **kw)
+    except httpx.HTTPError:
+        raise ValueError("The LSX HQ office isn't running on this PC.") from None
+    finally:
+        if http is None:
+            await client.aclose()
+    if r.status_code >= 400:
+        raise ValueError(f"HQ said no ({r.status_code}): {r.text[:200]}")
+    return r.json()
+
+
+def hq_named(name: str) -> list[dict]:
+    """The HQ agents a name means: one, or all of them for 'all' / 'everyone'."""
+    if (name or "").strip().lower() in ("all", "every", "everyone", "all bots", "all of them", "everybody"):
+        return [b for b in all_bots() if b.get("hq")]
+    bot = find(name)
+    if not bot.get("hq"):
+        raise ValueError(f"{bot['name']} isn't an HQ agent, so it has no pause switch. {bot.get('job', '')}".strip())
+    return [bot]
+
+
+def status_lines(state: dict, key: str = "") -> str:
+    agents = [a for a in state.get("agents", []) if not key or a["key"] == key]
+    rows = []
+    for a in agents:
+        last = a.get("last") or {}
+        rows.append(f"{a['name']} ({a['title']}): {a['status']}"
+                    + (f", last ran {last['when']}: {last['result'][:160]}" if last else ", hasn't run yet")
+                    + (f"; next {a['next']}" if a.get("next") else "")
+                    + f"; today {a.get('runs_today', 0)} runs, {a.get('wins_today', 0)} wins")
+    if not key:
+        box = state.get("outbox") or {}
+        offer = ((state.get("brain") or {}).get("settings") or {}).get("free_offer") or {}
+        rows.append(f"Emails sent today: {box.get('sent_today', 0)} of {box.get('cap', '?')}.")
+        if offer:
+            rows.append(f"Free website offer: {'on' if offer.get('active') else 'off'}, "
+                        f"{len(offer.get('yes') or [])} of {offer.get('target', 100)} said yes.")
+    return "\n".join(rows) or "No HQ agents found."
+
+
+def settings_value(setting: str, value: str):
+    """'15' -> 15, 'on'/'off' -> True/False, for the HQ settings."""
+    v = str(value or "").strip()
+    if setting in ("drafts_per_day", "send_per_day", "free_offer_target"):
+        if not v.isdigit():
+            raise ValueError(f"{setting} needs a number.")
+        return int(v)
+    if setting in ("videos", "free_offer"):
+        low = v.lower()
+        if low in ("on", "yes", "true", "start", "1", "enable", "enabled"):
+            return True
+        if low in ("off", "no", "false", "stop", "0", "disable", "disabled"):
+            return False
+        raise ValueError(f"{setting} is on or off.")
+    if not v:
+        raise ValueError(f"What should {setting} be?")
+    return v[:40]
+
+
+async def hq_control(action: str, args: dict, http) -> str:
+    if action == "status":
+        state = await _hq("GET", "/api/state", http)
+        key = hq_named(args["bot"])[0]["key"] if args.get("bot") and args["bot"].lower() not in ("all", "everyone") else ""
+        return status_lines(state, key)
+    if action in ("pause", "resume"):
+        done = []
+        for bot in hq_named(args.get("bot") or ""):
+            await _hq("POST", f"/api/pause/{bot['key']}", http, params={"paused": str(action == "pause").lower()})
+            done.append(bot["name"])
+        return f"{'Paused' if action == 'pause' else 'Back to work'}: {', '.join(done)}."
+    if action == "activity":
+        if args.get("search"):
+            found = await _hq("GET", "/api/search", http, params={"q": args["search"][:80]})
+        else:
+            params = {"limit": 15}
+            if args.get("bot"):
+                params["agent"] = hq_named(args["bot"])[0]["key"]
+            found = await _hq("GET", "/api/events", http, params=params)
+        lines = [f"{time.strftime('%a %H:%M', time.localtime(e.get('ts', 0)))} {e.get('agent', '')}: {e.get('text', '')[:220]}"
+                 for e in (found or [])[:15]]
+        return "\n".join(lines) or "Nothing in the HQ feed for that."
+    # settings
+    setting = (args.get("setting") or "").strip()
+    if not setting:
+        state = await _hq("GET", "/api/state", http)
+        return "HQ settings: " + json.dumps(((state.get("brain") or {}).get("settings") or {}), default=str)
+    if setting not in HQ_SETTINGS:
+        raise ValueError(f"I can change: {', '.join(HQ_SETTINGS)}.")
+    value = settings_value(setting, args.get("value"))
+    await _hq("POST", "/api/settings", http, json={setting: value})
+    return f"HQ setting {setting} is now {value}."
+
+
 async def run_bot(name: str, settings: Settings, http) -> str | screen.Shown:
     bot = find(name)
     if bot["key"] == "video_qc":
@@ -415,8 +515,13 @@ def tool_definitions() -> list[dict]:
         "name": "alfred_bots",
         "description": "Every bot the user has (the LSX HQ agents like Hawk, Vera and Iris, the lowkey.lore video "
                        "quality checker, the Higgsfield guide, the TikTok studio and more), shown as a window on the "
-                       "HUD. 'show my bots', 'what bots have I got', 'run Hawk', 'check this video'. list: all bots; "
-                       "run (bot): run one now; check_video (optional video, else the newest; lint true to lint the "
+                       "HUD, and full control of the LSX HQ agents. 'show my bots', 'what bots have I got', 'run Hawk', "
+                       "'what's Vera doing', 'pause Hawk', 'pause all bots', 'start Vera again', 'what did Hawk do "
+                       "today', 'turn the free offer off', 'set Vera's daily emails to 20', 'check this video'. "
+                       "list: all bots; run (bot, or all): run now; status (optional bot): what each is doing, last "
+                       "result, next run; pause / resume (bot, or all); activity (optional bot, or search words): "
+                       "the HQ feed; settings (setting + value, or nothing to read them): " + ", ".join(HQ_SETTINGS)
+                       + ". Vera still checks every email she sends. check_video (optional video, else the newest; lint true to lint the "
                        "Blender scene first): quality-check a lowkey.lore video on the PC. make_video (video, steps "
                        "e.g. 'voice audio' or 'all'; 'push' publishes and only works for an approved video): runs the "
                        "lowkey.lore pipeline in the background; render_queue (videos): renders several in turn; log "
@@ -426,7 +531,10 @@ def tool_definitions() -> list[dict]:
             "type": "object",
             "properties": {
                 "action": {"type": "string", "enum": ACTIONS},
-                "bot": {"type": "string", "description": "run: the bot's name or key, e.g. hawk, scout, video_qc."},
+                "bot": {"type": "string", "description": "The bot's name or key, e.g. hawk, vera, video_qc, or all."},
+                "search": {"type": "string", "description": "activity: words to find in the HQ feed."},
+                "setting": {"type": "string", "enum": HQ_SETTINGS},
+                "value": {"type": "string", "description": "settings: the new value, e.g. 20, on, off, plumbers."},
                 "video": {"type": "string", "description": "check_video: the video's number, name or folder "
                                                            "(e.g. 03 or dam); leave out for the newest."},
                 "steps": {"type": "string", "description": "make_video: steps from " + ", ".join(MAKE_STEPS) + ", or all."},
@@ -445,7 +553,12 @@ async def run_tool(name: str, args: dict, settings: Settings, http=None):
     if action == "list":
         return show_list()
     if action == "run":
+        if (args.get("bot") or "").strip().lower() in ("all", "everyone", "every", "all bots"):
+            said = [f"{b['name']}: " + await run_hq(b["key"], http) for b in hq_named("all")]
+            return "\n".join(said)
         return await run_bot(args.get("bot") or "", settings, http)
+    if action in ("status", "pause", "resume", "activity", "settings"):
+        return await hq_control(action, args, http)
     if action == "check_video":
         return await asyncio.to_thread(check_video, args.get("video") or "", bool(args.get("lint")))
     if action == "make_video":

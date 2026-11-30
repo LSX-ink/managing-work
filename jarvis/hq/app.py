@@ -156,7 +156,9 @@ async def state():
             "health": {k[7:]: v for k, v in facts.items() if k.startswith("health.") and isinstance(v, bool)},
             "settings": {"trade": facts.get("settings.trade", "barbers"),
                          "drafts_per_day": facts.get("settings.drafts_per_day", 20),
-                         "videos": facts.get("settings.videos", False)},
+                         "videos": facts.get("settings.videos", False),
+                         "send_per_day": facts.get("settings.send_per_day", 15),
+                         "free_offer": facts.get("settings.free_offer") or {}},
             "memories": BRAIN.events(limit=1)[0]["id"] if BRAIN.events(limit=1) else 0,
         },
     })
@@ -181,9 +183,12 @@ async def run_now(key: str):
 
 
 @app.post("/api/pause/{key}")
-async def pause(key: str):
+async def pause(key: str, paused: bool | None = None):
+    """Toggle, or set it: ?paused=true / false (Alfred, owner 30 Nov 2026: "full access and control of all bots")."""
     if key not in AGENTS:
         raise HTTPException(404, "No such agent")
+    if paused is not None and bool(BRAIN.get(f"paused.{key}", False)) == paused:
+        return {"paused": paused}
     paused = not BRAIN.get(f"paused.{key}", False)
     BRAIN.set(f"paused.{key}", paused)
     BRAIN.log(key, f"{AGENTS[key].name} {'paused' if paused else 'back to work'}", "info")
@@ -198,6 +203,15 @@ async def settings(body: dict):
         BRAIN.set("settings.drafts_per_day", max(0, min(int(body["drafts_per_day"]), 40)))
     if "videos" in body:
         BRAIN.set("settings.videos", bool(body["videos"]))
+    if "send_per_day" in body:  # Vera's daily cap on first emails
+        BRAIN.set("settings.send_per_day", max(0, min(int(body["send_per_day"]), 40)))
+    if "free_offer" in body or "free_offer_target" in body:  # the free website offer (owner, 24 Nov 2026)
+        offer = dict(BRAIN.get("settings.free_offer") or {})
+        if "free_offer" in body:
+            offer["active"] = bool(body["free_offer"])
+        if "free_offer_target" in body:
+            offer["target"] = max(1, min(int(body["free_offer_target"]), 1000))
+        BRAIN.set("settings.free_offer", offer)
     BRAIN.log("hq", f"settings changed: {body}", "info")
     return {"ok": True}
 
