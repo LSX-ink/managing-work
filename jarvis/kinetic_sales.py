@@ -291,7 +291,7 @@ def country_of(args: dict, prospect: dict | None) -> str:
 REBUILD_OFF = 20
 REBUILD_PACKAGES = ("business", "shop")
 FOUNDING_OFF = 100  # the website's founding client offer: £100 off for the first 3 clients
-FOUNDING_PLACES = 3
+FOUNDING_PLACES = 0  # owner, 30 Nov 2026: the founding client offer is removed (was 3 places)
 FOUNDING_DEAL = "in return for an honest Google review and permission to show your site as an example of our work"
 
 

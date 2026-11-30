@@ -269,7 +269,8 @@ def test_store_problem_lines_in_plain_words():
 
 # ---- prices ---------------------------------------------------------------------------------
 
-def test_shopify_prices_quotes_care_and_founding_offer(s):
+def test_shopify_prices_quotes_care_and_founding_offer(s, monkeypatch):
+    monkeypatch.setattr(ks, "FOUNDING_PLACES", 3)  # the offer as it ran (removed 30 Nov 2026)
     out = sales(s, action="prices")
     assert "Shopify store redesign £595" in out and "Shopify store setup £995" in out
     assert "keep paying Shopify directly" in out
