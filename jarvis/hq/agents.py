@@ -482,6 +482,9 @@ async def warden(ctx: Ctx) -> str:
         b.set("cloud.last_error", repr(exc)[:200])
     now = outbox.uk_now()
     catch_up = b.get(f"warden.catchup.{now.date().isoformat()}") and now.hour < 21  # owner, 3 Nov 2026: credit ran
+    if outbox.in_hours(now):
+        for note in await _send_manual(ctx):
+            b.log("warden", note, "win" if note.startswith("checked and sent") else "info")
     if not outbox.in_hours(now) and not catch_up:  # out mid-day, "carry on": finish the day's limit this evening
         if 17 <= now.hour < 21:  # the evening: tomorrow's emails are checked and put in the cloud reserve
             try:
@@ -533,6 +536,33 @@ async def warden(ctx: Ctx) -> str:
     except Exception as exc:
         b.set("cloud.last_error", repr(exc)[:200])
     return "; ".join(done)
+
+
+async def _send_manual(ctx: Ctx) -> list[str]:
+    """One-off emails the owner asked for, already checked by Vera's rules and editor (brain key warden.manual), sent
+    at her first run in sending hours. Not counted against the day's new-email or follow-up limits. 30 Nov 2026: the
+    care offer to people who replied and already have a website."""
+    from hq import outbox
+    import kinetic_store as st
+    b, s = ctx.brain, ctx.settings
+    waiting = list(b.get("warden.manual") or [])
+    if not waiting:
+        return []
+    stopped = {str(r.get("email", "")).lower() for r in st.rows_of(s, st.OUTREACH) if r.get("status") == "opted out"}
+    notes = []
+    for item in waiting:
+        to = item["to"].lower().strip()
+        if to in stopped:
+            notes.append(f"didn't send the one-off email to {item['name']}: they opted out")
+        elif await asyncio.to_thread(outbox.emailed_recently, s, to):
+            notes.append(f"held back the one-off email to {item['name']}: emailed in the last 2 days")
+        else:
+            await asyncio.to_thread(outbox.send, s, item["to"], item["subject"], item["body"])
+            await asyncio.to_thread(outbox.record_sent, s, None, item["name"], item["to"], False)
+            notes.append(f"checked and sent the one-off email to {item['name']} ({item['to'].split('@')[1]}): "
+                         f"\"{item['subject']}\"")
+    b.set("warden.manual", [])
+    return notes
 
 
 def weekday_backup(b, now, sent: dict) -> bool:
