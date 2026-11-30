@@ -85,7 +85,7 @@ function tabs() {
   const t = [];
   if (CFG.shop) t.push(["products", "Products & stock"]);
   if (CFG.text) t.push(["text", "Text"]);
-  t.push(["analytics", "Analytics"], ["leads", "Sign-ups & briefs"], ["transactions", "Transactions"], ["statements", "Monthly statements"], ["account", "Account"]);
+  t.push(["changes", "Change requests"], ["analytics", "Analytics"], ["leads", "Sign-ups & briefs"], ["transactions", "Transactions"], ["statements", "Monthly statements"], ["account", "Account"]);
   return t;
 }
 function renderOwner() {
@@ -103,7 +103,7 @@ async function loadTab(keepScroll) {
   const y = keepScroll ? window.scrollY : 0;
   const t = tab;
   try {
-    const html = await ({ products: vProducts, text: vText, analytics: vAnalytics, leads: vLeads, transactions: vTx, statements: vStatements, account: vAccount })[t]();
+    const html = await ({ products: vProducts, text: vText, analytics: vAnalytics, changes: vChanges, leads: vLeads, transactions: vTx, statements: vStatements, account: vAccount })[t]();
     if (t !== tab || !body()) return;
     body().innerHTML = html;
     // on narrow screens charts scroll sideways: start at the newest end
@@ -372,6 +372,37 @@ async function vLeads() {
       : `<div class="empty"><b>No briefs yet</b>Briefs sent from "Start your website" on your site show here.</div>`}</section>`;
 }
 
+// ---------- Change requests (owner, 30 Nov 2026: within 2 hours, a preview first, live once they approve) ----------
+const CH_STATUS = { received: ["New", "refund"], "in progress": ["Working on it", ""], preview: ["Preview sent: waiting for them", ""],
+  approved: ["APPROVED: put it live", "refund"], revise: ["They want more changes", "refund"], done: ["Live", "paid"], cancelled: ["Cancelled", ""] };
+async function vChanges() {
+  const d = await api("/api/owner/changes");
+  const uk = ms => new Date(ms).toLocaleString("en-GB", { timeZone: "Europe/London", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  const left = due => { const m = Math.round((due - Date.now()) / 60000); return m >= 0 ? `${Math.floor(m / 60)}h ${m % 60}m left` : `${-m} min late`; };
+  const rows = d.requests || [];
+  if (!rows.length) return `<section class="panel"><div class="hd"><h2>Change requests</h2></div><div class="empty"><b>No change requests yet</b>Requests clients send from their account show here.</div></section>`;
+  return `<section class="panel"><div class="hd"><h2>Change requests</h2></div>
+    <p class="hint">Each one: start it, send the preview link within 2 hours, and put it live once they approve. Clients get an email at each step.</p>
+    ${rows.map(r => { const [label, cls] = CH_STATUS[r.status] || [r.status, ""]; const open = !["done", "cancelled"].includes(r.status);
+      const due = r.due_at && ["received", "in progress", "revise"].includes(r.status);
+      return `<details class="panel" style="margin-top:10px"${open ? " open" : ""}><summary><b>#${r.id} ${esc(r.kind)}</b> · ${esc(r.website || r.email)}
+        <span class="pill ${cls}">${esc(label)}</span>${due ? ` <span class="hint">· preview due ${uk(r.due_at)} (${left(r.due_at)})</span>` : ""}</summary>
+      <div style="display:grid;gap:8px;margin-top:10px">
+        <div><a href="mailto:${esc(r.email)}">${esc(r.email)}</a> <span class="hint">· asked ${uk(r.created_at)}</span></div>
+        <div style="white-space:pre-wrap">${esc(r.details)}</div>
+        ${r.links ? `<div><span class="hint">Links</span> ${esc(r.links)}</div>` : ""}
+        ${r.files ? `<div><span class="hint">Files (in your email)</span> ${esc(r.files)}</div>` : ""}
+        ${r.client_note ? `<div><span class="hint">They'd still like</span><div style="white-space:pre-wrap">${esc(r.client_note)}</div></div>` : ""}
+        ${r.preview_url ? `<div><span class="hint">Preview sent</span> <a href="${esc(r.preview_url)}" target="_blank" rel="noopener">${esc(r.preview_url)}</a></div>` : ""}
+        ${r.status === "received" ? `<div><button class="btn sm" type="button" data-act="chstart" data-id="${r.id}">Start</button></div>` : ""}
+        ${["received", "in progress", "revise", "preview"].includes(r.status) ? `<div style="display:grid;gap:6px">
+          <input type="url" placeholder="Preview link (https://...)" data-chu="${r.id}" value="${r.status === "preview" ? "" : esc(r.preview_url || "")}">
+          <input type="text" placeholder="One line on what changed (optional)" data-chn="${r.id}">
+          <div><button class="btn sm" type="button" data-act="chpreview" data-id="${r.id}">${r.status === "preview" ? "Send a new preview" : "Send preview"}</button></div></div>` : ""}
+        ${r.status === "approved" ? `<div><button class="btn sm" type="button" data-act="chlive" data-id="${r.id}">It's live: tell them</button></div>` : ""}
+      </div></details>`; }).join("")}</section>`;
+}
+
 // ---------- Monthly statements ----------
 function statementsToggle(acc) {
   return acc.statements
@@ -458,6 +489,13 @@ document.addEventListener("click", async e => {
         await api("/api/owner/account", { method: "PATCH", body: { statements: act === "stmton" } });
         toast(act === "stmton" ? "Statements will be sent again" : "Statements stopped"); loadTab(true); break;
       case "chpw": renderChangePw(false); break;
+      case "chstart": await api("/api/owner/changes", { method: "POST", body: { id: +b.dataset.id, action: "start" } }); toast("Marked as started"); loadTab(true); break;
+      case "chpreview": {
+        const id = +b.dataset.id, url = ($(`[data-chu="${id}"]`) || {}).value || "", note = ($(`[data-chn="${id}"]`) || {}).value || "";
+        const r = await api("/api/owner/changes", { method: "POST", body: { id, action: "preview", url, note } });
+        toast(r.mailed ? "Preview sent: they'll approve it in their account" : "Saved, but the email didn't go: tell them yourself"); loadTab(true); break; }
+      case "chlive": { const r = await api("/api/owner/changes", { method: "POST", body: { id: +b.dataset.id, action: "live" } });
+        toast(r.mailed ? "Marked live and they've been told" : "Marked live (the email didn't go)"); loadTab(true); break; }
     }
   } catch (x) { fail(x); }
 });

@@ -78,3 +78,10 @@ h3.sub{font-size:15px;margin:22px 0 8px}
 #cancel-box h2{color:#c62828;margin-top:14px}
 #cancel-box .row{display:flex;gap:10px;flex-wrap:wrap;margin-top:6px}
 #cancel-box .row .btn{width:auto;flex:1 1 200px;margin-top:8px}
+
+/* change requests: due time, preview and approve (owner, 30 Nov 2026) */
+.req .due{margin-top:8px;font-weight:600}
+.req .preview{margin-top:10px;display:grid;gap:8px}
+.req .preview .row{display:flex;gap:8px;flex-wrap:wrap}
+.req .preview textarea{width:100%;box-sizing:border-box;font:inherit;padding:8px;border-radius:8px;border:1px solid var(--line)}
+.req .tag.act{background:#5b5bd6;color:#fff}
