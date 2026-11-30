@@ -502,3 +502,19 @@ def test_change_request_alarms_new_soon_late_and_approved(tmp_path):
     assert len(again) == 1 and "More changes asked" in again[0]
     ok = agents.change_alarms([{**row, "status": "approved"}], b, t0 + 6 * 3600000)
     assert len(ok) == 1 and "APPROVED" in ok[0]
+
+
+
+def test_monthly_report_uses_only_real_numbers():
+    """Owner, 30 Nov 2026: visitors, speed score, changes made that month."""
+    from hq import agents
+    subject, body = agents.report_email("Kgomotso Maja", "chefmotso.com", "November 2026",
+                                        {"views": 1204, "visitors": 388},
+                                        {"ok": True, "score": 92, "seconds": 0.4, "problems": [{"line": "No Google description."}]},
+                                        [{"kind": "Pictures", "details": "New Mix 0.5kg photo"}])
+    assert subject == "Your website in November 2026: chefmotso.com"
+    assert "388 people looked at 1,204 pages" in body and "92 out of 100" in body and "New Mix 0.5kg photo" in body
+    assert body.startswith("Hi Kgomotso,")
+    _, empty = agents.report_email("", "x.example", "November 2026", None, None, [])
+    assert "once our visit counter is on your website" in empty and "couldn't open your website" in empty
+    assert "none this month" in empty

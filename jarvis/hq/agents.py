@@ -203,6 +203,11 @@ async def analyst(ctx: Ctx) -> str:
     """The money and the numbers: site sign-ups, briefs, payments and this week's five numbers."""
     import kinetic_briefing as kb
     s, b = ctx.settings, ctx.brain
+    try:  # owner, 30 Nov 2026: on the 1st, each subscriber gets last month's report
+        for note in await monthly_reports(ctx):
+            b.log("analyst", note, "win")
+    except Exception as exc:
+        b.log("analyst", f"couldn't send the monthly reports: {exc!r}"[:300], "warn")
     data = await asyncio.to_thread(kb.gather, s)
     text = kb.short_text(s, data)
     b.set("numbers.briefing", text)
@@ -755,6 +760,82 @@ async def free_form_yeses(ctx: Ctx) -> list[str]:
         notes.append(note + (f" {closed}" if closed.startswith("FREE OFFER FULL") else ""))
         await alerts.push(ctx.settings, note, "lead")
     return notes
+
+
+LIVE_PLANS = ("active", "trialing", "past_due")
+
+
+def report_email(name: str, site: str, month: str, visits: dict | None, speed: dict | None, changes: list[dict]) -> tuple[str, str]:
+    """A subscriber's monthly report (owner, 30 Nov 2026: "visitors, speed score, changes made that month"). Only real
+    numbers: anything we don't have yet is said plainly instead of guessed."""
+    lines = [f"Hi{' ' + name.split()[0] if name else ''},", "",
+             f"Here's how {site or 'your website'} did in {month}.", ""]
+    if visits and visits.get("views"):
+        lines.append(f"Visitors: {visits['visitors']:,} people looked at {visits['views']:,} pages.")
+    else:
+        lines.append("Visitors: we'll show these from next month, once our visit counter is on your website.")
+    if speed and speed.get("ok"):
+        probs = [x.get("line") for x in speed.get("problems") or [] if x.get("line")]
+        lines.append(f"Website check: {speed['score']} out of 100, and it answered in {speed['seconds']} seconds."
+                     + (f" Worth fixing: {probs[0]}" if probs else " No big problems found."))
+    else:
+        lines.append("Website check: we couldn't open your website when we checked. We're looking into it.")
+    if changes:
+        lines += ["", f"Changes we made for you ({len(changes)}):"]
+        lines += [f"- {c.get('kind') or 'Change'}: {str(c.get('details') or '').strip()[:140]}" for c in changes]
+    else:
+        lines += ["", "Changes: none this month. Whatever you'd like changed, send it from your account and we'll send "
+                      "you a preview within 2 hours."]
+    lines += ["", "Your account: https://kineticwebdesigns.co.uk/account/", "", "Thanks,", "Alfred, Kinetic Web Designs",
+              "07769 789011", "https://kineticwebdesigns.co.uk"]
+    return f"Your website in {month}: {site or 'monthly report'}", "\n".join(lines)
+
+
+async def monthly_reports(ctx: Ctx) -> list[str]:
+    """On the 1st (from 9:00), every subscriber with a live plan gets last month's report, once."""
+    import time as _time
+    from datetime import datetime, timedelta
+    import kinetic_site
+    from hq import outbox
+    b, s = ctx.brain, ctx.settings
+    now = outbox.uk_now()
+    if now.day != 1 or now.hour < 9:
+        return []
+    last = (now.replace(day=1) - timedelta(days=1))
+    key = f"reports.sent.{last.strftime('%Y-%m')}"
+    if b.get(key):
+        return []
+    start = datetime(last.year, last.month, 1)
+    end = datetime(now.year, now.month, 1)
+    ms = lambda d: int(_time.mktime(d.timetuple()) * 1000)
+    q = lambda sql: asyncio.to_thread(kinetic_site.wrangler, sql)
+    subs = [r for r in await q("SELECT id, email, name, website, status FROM subscriptions") if r.get("status") in LIVE_PLANS]
+    visits = {r["site"]: r for r in await q(
+        f"SELECT site, SUM(views) AS views, SUM(visitors) AS visitors FROM site_visits WHERE day >= {int(start.strftime('%Y%m%d'))} "
+        f"AND day < {int(end.strftime('%Y%m%d'))} GROUP BY site")}
+    changes = await q(f"SELECT email, kind, details, live_at FROM change_requests WHERE live_at >= {ms(start)} AND live_at < {ms(end)}")
+    notes, month = [], last.strftime("%B %Y")
+    for sub in subs:
+        email = str(sub.get("email") or "").strip()
+        if not email:
+            continue
+        site = str(sub.get("website") or "").replace("https://", "").replace("http://", "").strip("/").replace("www.", "")
+        speed = None
+        if site:
+            try:
+                r = await ctx.http.get("https://kineticwebdesigns.co.uk/api/site-check", params={"url": site}, timeout=30)
+                speed = r.json()
+            except Exception:
+                speed = None
+        mine = [c for c in changes if str(c.get("email") or "").lower() == email.lower()]
+        subject, body = report_email(str(sub.get("name") or ""), site, month, visits.get(site), speed, mine)
+        await asyncio.to_thread(outbox.send, s, email, subject, body)
+        notes.append(f"sent {site or email} their {month} report")
+    b.set(key, True)
+    if notes:
+        import alerts
+        await alerts.push(s, f"Monthly reports sent to {len(notes)} subscribers for {month}.", "lead")
+    return notes or [f"no subscribers with a live plan to send a {month} report to"]
 
 
 def note_first_sent(b, p: dict) -> None:
