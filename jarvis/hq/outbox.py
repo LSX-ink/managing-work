@@ -664,8 +664,8 @@ FOLLOW_US = "You can see more of our work, and follow us, on Instagram: https://
 # owner, 30 Nov 2026: "make sure your email states what we do but in bold if you don't like our services you can
 # unsubscribe to our website maintenance list however I believe we can build a long lasting relationship making sure
 # your website matches your evolving business". ** marks the bold (alfred_mail sends it as bold).
-WHAT_WE_DO = ("What we do: Kinetic Web Designs designs and builds websites, online shops and Shopify stores for small "
-              "businesses, then looks after them with monthly care plans.")
+WHAT_WE_DO = ("What we do: we design and build websites, online shops and Shopify stores for small businesses, and "
+              "then look after them with monthly care plans.")  # owner, 30 Nov 2026: smoother than "Designs designs"
 # owner, 30 Nov 2026: "How can they unsubscribe to something they aren't subscribed to". People we contact get the
 # opt-out (it also stands in for the usual opt-out line, so it isn't said twice); paying subscribers can cancel.
 # owner, 30 Nov 2026 (third wording): the bold line, and "Don't want emails from us? Reply STOP." at the bottom
