@@ -332,3 +332,16 @@ def test_free_offer_only_for_weak_websites_and_needs_its_lines():
     assert outbox.rule_check("A free new website for Ace", body, "", True, free=True) == []
     assert "the portfolio condition" in outbox.rule_check("s", body.replace("portfolio", "x"), "", True, free=True)
     assert outbox.YES_WORDS.search("Yes please!") and not outbox.YES_WORDS.search("No thanks, yes we have one")
+
+
+def test_free_offer_also_takes_ok_sites_with_one_clear_problem():
+    from hq import outbox
+    base = {"name": "Tim Ho Wan", "website": "https://timhowan.com.hk", "kind": "restaurant"}
+    booking = {**base, "audit": {"grade": "good", "score": 82, "booking": True,
+                                 "problems": [{"problem": "No easy way to get in touch", "points": 10}]}}
+    assert outbox.weak_site(booking)
+    small = {**base, "audit": {"grade": "good", "score": 82, "booking": True,
+                               "problems": [{"problem": "Phone number isn't tap-to-call", "points": 5}]}}
+    assert not outbox.weak_site(small)
+    great = {**booking, "audit": {**booking["audit"], "score": 95}}
+    assert not outbox.weak_site(great)

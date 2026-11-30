@@ -914,8 +914,19 @@ def weak_site(p: dict) -> bool:
     """A website our audit marked weak or needing work, with one specific problem to name. No website, a site that
     wouldn't load (often only blocking robots) and good sites don't count."""
     a = p.get("audit") or {}
-    return (bool(p.get("website")) and not kf.social_only(p) and a.get("grade") in ("needs work", "weak")
-            and bool(kf.biggest_problem(p).get("line")))
+    if not p.get("website") or kf.social_only(p):
+        return False
+    problem = kf.biggest_problem(p)
+    if a.get("grade") in ("needs work", "weak"):
+        return bool(problem.get("line"))
+    # owner, 30 Nov 2026 ("You do it", on widening it): an OK site (under 90) with one clear problem that costs
+    # them customers counts too. Small ones (tap-to-call, a missing Google description) don't.
+    return (a.get("grade") == "good" and (a.get("score") or 100) < 90 and problem.get("key") in CLEAR_PROBLEMS
+            and bool(problem.get("line")))
+
+
+CLEAR_PROBLEMS = {"Footer says", "No easy way to get in touch", "No online booking", "Not made for phones",
+                  "Slow to load", "shopify_reviews"}
 
 
 def free_issue(p: dict) -> str:
