@@ -26,6 +26,7 @@ import dates
 import dates_saved
 import fun
 import omniroute
+import quickpc
 import reminders
 import shopping
 import timers
@@ -522,6 +523,143 @@ def _more_reminders(said: str, settings: Settings) -> str | None:
         return reminders.listing(settings)
     if m := _CANCEL_REMINDER.match(said):
         return reminders.cancel(settings, m.group("words"))
+    return None
+
+
+_ALARM_SET = re.compile(_NAME + r"(?:(?:set|make|put on|start) (?:an |my |the |a )?alarm (?:for|at) |wake me(?: up)? (?:at )?|get me up (?:at )?)"
+                        r"(?P<h>\d{1,2})(?:[:.](?P<m>\d{2}))? ?(?P<ap>a\.?m\.?|p\.?m\.?|in the morning|tonight|in the evening)?"
+                        r"(?: (?P<day>today|tonight|tomorrow(?: morning)?|" + _WEEKDAY_SAID + r"(?: morning)?))?"
+                        r"(?: (?P<rep>every ?day|every morning|daily|on weekdays|every weekday|weekdays))?"
+                        r"(?: (?:for|to) (?P<what>[a-z' -]+?))?" + _END, re.I)
+_ALARM_LIST = re.compile(_NAME + r"(?:what alarms? (?:do I have|have I got|are set|is set)|(?:list|read|tell me) (?:all )?my alarms?|"
+                         r"(?:have I got|do I have|is there) (?:an |any )?alarms? (?:set|on)|when(?:'s| is) my alarm|what time(?:'s| is) my alarm(?: set for)?)" + _END, re.I)
+_SNOOZE = re.compile(_NAME + r"(?:snooze(?: it| that| the alarm| the reminder)?(?: for (?P<n>\d+|a|an|one|five|ten|fifteen|twenty) (?P<unit>minutes?|mins?|hours?))?|"
+                     r"(?:remind me|ask me|tell me) again(?: in (?P<n2>\d+|a|an|one|five|ten|fifteen|twenty) (?P<unit2>minutes?|mins?|hours?))?|"
+                     r"(?P<n3>\d+|five|ten|two|a few) more minutes)" + _END, re.I)
+_ALARM_STOP = re.compile(_NAME + r"(?:stop(?: the)? alarm|(?:turn|switch) (?:it|that|the alarm) off|(?:turn|switch) off (?:the )?alarm|"
+                         r"I'?m up|I'?m awake|I'?m getting up|ok(?:ay)? I'?m up|dismiss(?: (?:it|the alarm))?)" + _END, re.I)
+_WORD_MINUTES = {"a": 1, "an": 1, "one": 1, "two": 2, "five": 5, "ten": 10, "fifteen": 15, "twenty": 20, "a few": 5}
+SNOOZE_MINUTES = 10
+
+
+def _snooze_answer(said: str, settings: Settings, now: dt.datetime | None = None) -> str | None:
+    """Right after a reminder or alarm goes off: 'snooze', 'snooze for 5 minutes', 'remind me again in an hour',
+    'ten more minutes' set it again; 'I'm up' or 'stop the alarm' ends it without touching tomorrow's alarm."""
+    snooze, stop = _SNOOZE.match(said), _ALARM_STOP.match(said)
+    if not (snooze or stop):
+        return None
+    now = (now or dt.datetime.now()).replace(second=0, microsecond=0)
+    rang = reminders.rang_recently(now)
+    if not rang:
+        if stop and not re.search(r"\bup\b|awake", said, re.I):
+            return None  # "turn off the alarm" with nothing ringing: cancel it as before
+        return "There's nothing to snooze right now." if snooze else None
+    if stop:
+        reminders.LAST_RANG.update(texts=[], at=None)
+        alarm = any(t.startswith(ALARM) for t in rang)
+        return f"Alarm off. Good {time_of_day(now.hour)}." if alarm else "Okay, done."
+    n = snooze["n"] or snooze["n2"] or snooze["n3"]
+    unit = (snooze["unit"] or snooze["unit2"] or "minutes").lower()
+    minutes = SNOOZE_MINUTES if not n else int(n) if n.isdigit() else _WORD_MINUTES.get(n.lower(), SNOOZE_MINUTES)
+    if unit.startswith("h"):
+        minutes *= 60
+    at = now + dt.timedelta(minutes=minutes)
+    for text in rang:
+        reminders.add(settings, at.strftime("%Y-%m-%d %H:%M"), text, now=now)
+    reminders.LAST_RANG.update(texts=[], at=None)
+    what = "alarm" if all(t.startswith(ALARM) for t in rang) else "reminder" if len(rang) == 1 else "reminders"
+    return f"Snoozed. I'll do the {what} again in {minutes} minute{'s' if minutes != 1 else ''}, at {at:%H:%M}."
+
+
+_ALARM_OFF = re.compile(_NAME + r"(?:cancel|delete|remove|turn off|switch off|clear) (?:the |my |all (?:my |the )?)?alarms?" + _END, re.I)
+ALARM = "Your alarm"
+
+
+_ALARM_HOW_LONG = re.compile(_NAME + r"(?:how long (?:is it )?(?:until|till|til|before) (?:my |the )?(?:next )?alarm(?: goes off)?|"
+                              r"how (?:much|many hours of) sleep (?:will|can|do|would) I (?:get|have)(?: if I (?:go to (?:bed|sleep)|sleep) now)?|"
+                              r"how many hours (?:until|till|before) my alarm)" + _END, re.I)
+_ALARM_SKIP = re.compile(_NAME + r"(?:skip (?:tomorrow'?s|the next|my next|my|the) alarm(?: tomorrow)?|no alarm tomorrow|"
+                         r"(?:I )?(?:don'?t|do not) (?:need|want) (?:an |my |the )?alarm tomorrow|"
+                         r"(?:turn|switch) off (?:tomorrow'?s|the next) alarm|(?:cancel|turn off|switch off) (?:my |the )?alarm (?:for )?tomorrow(?: morning)?|"
+                         r"I'?m having a lie[- ]in tomorrow)" + _END, re.I)
+
+
+def _alarm_more(said: str, settings: Settings, now: dt.datetime | None = None) -> str | None:
+    """'How long until my alarm?', 'how much sleep will I get?' and 'skip tomorrow's alarm' (a weekday alarm
+    carries on the day after; a one-off alarm for tomorrow is cancelled)."""
+    how_long, skip = _ALARM_HOW_LONG.match(said), _ALARM_SKIP.match(said)
+    if not (how_long or skip):
+        return None
+    now = (now or dt.datetime.now()).replace(second=0, microsecond=0)
+    found = reminders.load(settings)
+    alarms = sorted((r for r in found if r["text"].startswith(ALARM)), key=lambda r: r["at"])
+    if not alarms:
+        return None if "sleep" in said.lower() else "You haven't got any alarms set."
+    if how_long:
+        at = reminders.parse_when(alarms[0]["at"])
+        wait = _say_minutes((at - now).total_seconds() / 60)
+        sleep = "sleep" in said.lower()
+        return (f"{'You can get' if sleep else 'Your alarm goes off in'} {wait}{' of sleep' if sleep else ''}, "
+                f"{'until your alarm ' if sleep else ''}{reminders.spoken_time(at, now)}.")
+    tomorrow = now.date() + dt.timedelta(days=1)
+    target = [r for r in alarms if reminders.parse_when(r["at"]).date() == tomorrow]
+    if not target:
+        return f"You haven't got an alarm tomorrow. Your next one is {reminders.spoken_time(reminders.parse_when(alarms[0]['at']), now)}."
+    keep, moved = [], []
+    for r in found:
+        if r not in target:
+            keep.append(r)
+        elif r.get("repeat", "once") != "once":
+            at = reminders.next_time(reminders.parse_when(r["at"]), r["repeat"])
+            keep.append({**r, "at": at.strftime("%Y-%m-%d %H:%M")})
+            moved.append(at)
+    reminders.save(settings, keep)
+    tail = f" It's back on {reminders.spoken_time(min(moved), now)}." if moved else ""
+    return "No alarm tomorrow, enjoy the lie-in." + tail
+
+
+def _alarm_answer(said: str, settings: Settings, now: dt.datetime | None = None) -> str | None:
+    """'Set an alarm for 7 am', 'wake me up at half past 6 tomorrow', 'set an alarm for 6 every weekday',
+    'what alarms have I got?' and 'cancel my alarm'. Alarms are reminders that say 'Your alarm', so they ring the same way."""
+    now = (now or dt.datetime.now()).replace(second=0, microsecond=0)
+    if m := _ALARM_SET.match(said):
+        hour, minute = int(m["h"]), int(m["m"] or 0)
+        ap = (m["ap"] or "").lower()
+        if minute > 59 or hour > 23 or (ap and not 1 <= hour <= 12):
+            return "That isn't a time I recognise."
+        if ap.startswith("p") or ap in ("tonight", "in the evening"):
+            hour = hour % 12 + 12
+        elif ap:
+            hour %= 12
+        at = now.replace(hour=hour, minute=minute)
+        day = (m["day"] or "").lower()
+        weekday = next((i for i, name in enumerate(_WEEKDAYS) if name in day), None)
+        if weekday is not None:
+            at += dt.timedelta(days=(weekday - now.weekday()) % 7)
+            if at <= now:
+                at += dt.timedelta(days=7)
+        elif day.startswith("tomorrow") or at <= now:  # an alarm for 7 said at night is for tomorrow morning
+            at += dt.timedelta(days=1)
+        rep = (m["rep"] or "").lower().replace(" ", "")
+        repeat = "weekdays" if "weekday" in rep else "daily" if rep else "once"
+        text = ALARM + (f": {m['what'].strip()}" if m["what"] else "")
+        try:
+            reminders.add(settings, at.strftime("%Y-%m-%d %H:%M"), text, repeat=repeat, now=now)
+        except ValueError as exc:
+            return str(exc)
+        how = {"once": "", "daily": ", and every day after", "weekdays": ", and every weekday after"}[repeat]
+        return f"Alarm set for {reminders.spoken_time(at, now)}{how}."
+    if _ALARM_LIST.match(said) or _ALARM_OFF.match(said):
+        alarms = [r for r in reminders.load(settings) if r["text"].startswith(ALARM)]
+        if not alarms:
+            return "You haven't got any alarms set."
+        if _ALARM_OFF.match(said):
+            keep = [r for r in reminders.load(settings) if not r["text"].startswith(ALARM)]
+            reminders.save(settings, keep)
+            return "Alarm cancelled." if len(alarms) == 1 else f"All {len(alarms)} alarms cancelled."
+        said_ones = [reminders.spoken_time(reminders.parse_when(r["at"]), now)
+                     + ("" if r.get("repeat", "once") == "once" else f", repeating {r['repeat']}") for r in sorted(alarms, key=lambda r: r["at"])]
+        return ("Your alarm is set for " if len(said_ones) == 1 else "Your alarms: ") + "; ".join(said_ones) + "."
     return None
 
 
@@ -2694,6 +2832,42 @@ def tidy_request(text: str) -> str:
     return spoken_durations(spoken_clocks(said))
 
 
+_ASK_CREDIT = re.compile(_NAME + r"(?:(?:are|is|have) (?:your|ur|the|alfred'?s) (?:ai )?credits? (?:finished|run out|ran out|gone|out|empty|used up|over|done|all gone)|"
+                         r"(?:have|did) you (?:run|ran) out of (?:credits?|money|tokens)|(?:have|got) you (?:got|any) (?:credits?|money) left|"
+                         r"(?:do|have) you (?:still )?(?:have|got) (?:any )?credits?(?: left)?|are you out of (?:credits?|money|tokens)|how(?:'s| is| are) your credits?)" + _END, re.I)
+_ASK_ROUTE = re.compile(_NAME + r"(?:which|what) (?:ai|brain|model|one) (?:are you|did you|answered|is) (?:using|on|use|running(?: on)?|answering)?(?: (?:right )?now| that| last)?|"
+                        r"(?:are|were) you (?:on|using) (?:the )?(?:free (?:ai|one)|gemini|claude)(?: (?:right )?now)?" + _END, re.I)
+_ASK_SPEED = re.compile(_NAME + r"(?:how (?:long|fast) did (?:that|you|it) take|why (?:are|were|was|is) (?:you|it|that) (?:being )?(?:so )?(?:slow|taking so long)|"
+                        r"why did (?:that|it|you) take so long|how quick was that)" + _END, re.I)
+
+
+def brain_status(said: str, last: dict | None, client) -> str | None:
+    """Credits, which AI answered and how long it took, straight from what Alfred saw: no need to ask the AI itself."""
+    credit, route, speed = _ASK_CREDIT.match(said), _ASK_ROUTE.match(said), _ASK_SPEED.match(said)
+    if not (credit or route or speed):
+        return None
+    busy = getattr(client, "resting", lambda: False)() and getattr(client, "free_first", False)
+    if not last:
+        return ("I haven't answered anything with my AI yet this session, so I can't tell. "
+                "Ask me something and I'll know.")
+    if last.get("error"):
+        if last["error"] == "credit":
+            return "Yes, Claude's credit has run out. Top it up at console dot anthropic dot com to get me thinking properly again."
+        return (f"My last answer went wrong ({last['error']}), but my credit isn't the problem. "
+                "Ask me again and I'll try another route.")
+    who = "Claude" if last["route"] != "OmniRoute" else "the free AI"
+    took = f"{last['seconds']:.1f}".rstrip("0").rstrip(".")
+    took = f"{took} second{'s' if took != '1' else ''}"
+    note = " The free AI is busy, so I'm using Claude for the next few minutes." if busy else ""
+    if credit:
+        return f"No, my credit's fine. {who[0].upper() + who[1:]} answered your last question in {took}.{note}"
+    if route:
+        return f"{who[0].upper() + who[1:]} answered your last question, in {took}.{note}"
+    if last["route"] == "OmniRoute" and last["seconds"] > 8:
+        return f"That took {took} because the free AI was slow. If it's slow again I'll hand over to Claude sooner.{note}"
+    return f"That took {took}, from {who}.{note}"
+
+
 _WHAT_HEARD = re.compile(_NAME + r"(?:what did (?:you|u) (?:just )?hear(?: me say)?|what did I (?:just )?say|"
                          r"what do you think I said|did you hear (?:me|that)(?: right| properly| correctly)?|"
                          r"(?:say|repeat) (?:back )?what I (?:just )?said|repeat (?:that|me) back)" + _END, re.I)
@@ -3248,6 +3422,40 @@ _ARE_YOU_THERE = re.compile(_NAME + r"(?:(?:are )?you there|(?:can you )?hear me
 _BYE = re.compile(_NAME + r"(?:good ?night|night night|bye|goodbye|bye bye|see you(?: later| soon| tomorrow)?|see ya|later|catch you later)(?: (?:alfred|jarvis|mate))*" + _END, re.I)
 
 
+_HELP_ALL = re.compile(_NAME + r"(?:what (?:can|could) (?:you|u) do(?: for me)?|what (?:can|could|should) I (?:ask|say to) (?:you|u)|what are you (?:able to do|good at|good for)|"
+                       r"what do you do|what (?:are|r) your (?:skills|abilities|powers)|help(?: me)?|I need (?:some )?help|how do I use you|what things can you do)" + _END, re.I)
+_HELP_TOPIC = re.compile(_NAME + r"(?:how (?:do|can) I (?:use|set|start|make|add to|do)(?: up)? (?:a |an |the |my )?|what can you do with (?:a |an |the |my )?|"
+                         r"what can I say (?:about|for) (?:a |an |the |my )?|help (?:me )?with (?:a |an |the |my )?)"
+                         r"(timers?|alarms?|reminders?|stopwatch(?:es)?|countdowns?|shopping list|to-?do list|birthdays?|sums?|maths|conversions?|parking|where things are)" + _END, re.I)
+_HELP_EXAMPLES = {
+    "timer": 'Say "set a timer for 10 minutes", or give it a name like "set a pasta timer for 10 minutes". Then "how long left on the pasta timer?", "add 5 minutes to the pasta timer" or "cancel the timer".',
+    "alarm": 'Say "set an alarm for 7 am", "wake me up at half past 6 tomorrow" or "set an alarm for 6 every weekday". Then "when is my alarm?" or "cancel my alarm".',
+    "reminder": 'Say "remind me in 20 minutes to check the oven", "remind me at 7 pm to call Mum" or "remind me on Friday at 9 am to pay rent". Then "what reminders do I have?" or "cancel the reminder about the bins".',
+    "stopwatch": 'Say "start a stopwatch", then "lap", "how long has the stopwatch been running?" and "stop the stopwatch".',
+    "countdown": 'Say "count down to my holiday on the 20th of December", then "how many days until my holiday?", "how many sleeps until my holiday?" or "what countdowns have I got?".',
+    "shopping": 'Say "add milk and eggs to the shopping list", "take eggs off the shopping list", "is milk on the shopping list?" or "what\'s on the shopping list?".',
+    "todo": 'Say "add call the bank to my to-do list", "what\'s on my to-do list?", "what should I do next?" or "tick off call the bank".',
+    "birthday": 'Say "my birthday is the 3rd of May" or "Lebo\'s birthday is 12 April 1990", then "how many days until Lebo\'s birthday?" or "whose birthday is next?".',
+    "sums": 'Just ask, like "what\'s 12 times 7?", "what\'s 20% off £50?", "split £60 between 4", "what\'s VAT on £100?" or "10 miles in km".',
+    "where": 'Say "I parked on level 3, bay 42" or "I put my passport in my bag", then "where did I park?" or "where\'s my passport?".',
+}
+
+
+def _help_answer(said: str) -> str | None:
+    """'What can you do?' and 'how do I set a reminder?': a few things to try, said straight away."""
+    if (topic := _HELP_TOPIC.match(said)):
+        word = topic.group(1).lower()
+        key = next(k for k, start in (("timer", "timer"), ("alarm", "alarm"), ("reminder", "reminder"), ("stopwatch", "stopwatch"), ("countdown", "countdown"),
+                                      ("shopping", "shopping"), ("todo", "to"), ("birthday", "birthday"), ("sums", "sum"), ("sums", "math"),
+                                      ("sums", "conversion"), ("where", "parking"), ("where", "where")) if word.startswith(start))
+        return _HELP_EXAMPLES[key]
+    if _HELP_ALL.match(said):
+        return ("Quite a lot. Straight away I can do timers, alarms, reminders, a stopwatch, countdowns, your shopping and to-do lists, "
+                "birthdays, where you parked, sums, money, conversions, dates and world times. For anything else, like emails, "
+                "the news, the web or your PC, just ask and I'll think it through. Say \"how do I set a reminder?\" for examples.")
+    return None
+
+
 def _small_talk(said: str, settings: Settings, hour: int) -> str | None:
     """'Hello', 'good morning', 'how are you?', 'can you hear me?', 'thanks', 'goodnight': answered at once, so a
     simple hello never waits on Claude."""
@@ -3286,6 +3494,8 @@ def instant_answer(text: str, settings: Settings, now: time.struct_time | None =
         return found
     if (found := _small_talk(said, settings, now.tm_hour)) is not None:
         return found
+    if (found := _help_answer(said)) is not None:
+        return found
     # "Hello Alfred, what's the time?": the greeting is dropped so the question still gets its instant answer.
     if (rest := re.sub(r"^(?:hello|hi|hiya|hey|morning|good (?:morning|afternoon|evening))(?: there)?(?:,? (?:alfred|alfie|jarvis|mate))?[,.!]? +", "", said, flags=re.I)) != said and rest:
         return instant_answer(rest, settings, now)
@@ -3297,7 +3507,10 @@ def instant_answer(text: str, settings: Settings, now: time.struct_time | None =
     if (found := _birthday_answer(said, settings, dt.date(now.tm_year, now.tm_mon, now.tm_mday))) is not None \
             or (found := _countdown_answer(said, settings, dt.date(now.tm_year, now.tm_mon, now.tm_mday))) is not None \
             or (found := _where_things_answer(said, settings)) is not None \
-            or (found := _todo_answer(said, settings)) is not None:
+            or (found := _todo_answer(said, settings)) is not None \
+            or (found := _snooze_answer(said, settings)) is not None \
+            or (found := _alarm_more(said, settings)) is not None \
+            or (found := _alarm_answer(said, settings)) is not None:
         return found
     if (found := _calendar_answer(said, now)) is not None or (found := _sleep_answer(said, now)) is not None \
             or (found := _year_maths(said, now.tm_year)) is not None \
@@ -3460,6 +3673,7 @@ class Brain:
         self.messages: list[dict] = load_carry_over(settings)  # picks up where the last session left off
         self._notes: list[str] = []  # announcements made since the user last spoke
         self._heard = ""  # the last thing the user said, for "what did you hear?"
+        self._last_turn: dict | None = None  # which AI answered last, how long it took, or what went wrong
         self.last_model = ""  # the model that answered last, for the HUD and for follow-ups to a hard job
         self._told_no_credit = False  # the out-of-credit line is said in full once, then kept short
 
@@ -3496,9 +3710,15 @@ class Brain:
             return
         if not user_text.startswith("["):
             self._heard = user_text.strip()
+        if (quick := brain_status(tidy_request(user_text), self._last_turn, self.client)) is not None:
+            await speak(quick)
+            return
         if (quick := instant_answer(user_text, self.settings)) is not None:
             self.messages += [{"role": "user", "content": user_text}, {"role": "assistant", "content": quick}]
             await speak(quick)
+            return
+        if (done := await quickpc.handle(user_text, self.settings)) is not None:  # "scroll down", "next tab": at once
+            await speak(done)
             return
         stamp = time.strftime("%A %d %B, %H:%M")
         start = len(self.messages)
@@ -3507,9 +3727,12 @@ class Brain:
         notes = "".join(f"(You announced at {n})\n" for n in self._notes)
         self._notes.clear()
         self.messages.append({"role": "user", "content": f"(Local time: {stamp})\n{notes}{user_text}"})
+        began = time.monotonic()
         try:
             await self._run(speak, turn_effort(self.settings, user_text),
                             turn_model(self.settings, user_text, self.last_model))
+            self._last_turn = {"route": getattr(self.client, "last_route", "") or "Claude",
+                               "seconds": time.monotonic() - began}
             self._told_no_credit = False
             reply = " ".join(filter(None, (spoken_text(m["content"]) for m in self.messages[start + 1:]
                                            if m["role"] == "assistant" and not isinstance(m["content"], str))))
@@ -3524,6 +3747,7 @@ class Brain:
             raise
         except Exception as exc:  # API errors, missing credentials, network: keep the session alive
             print(f"[jarvis] Error: {exc!r}", flush=True)
+            self._last_turn = {"error": "credit" if isinstance(exc, omniroute.NoThinkingCredit) or omniroute.out_of_credit(exc) else type(exc).__name__}
             # the free route broke part-way through a reply: rest it and answer this turn with Claude instead
             client = self.client
             if getattr(client, "last_route", "") == "OmniRoute" and hasattr(client, "rest") and not isinstance(exc, asyncio.CancelledError):
@@ -3532,6 +3756,8 @@ class Brain:
                 try:
                     await self._run(speak, turn_effort(self.settings, user_text), turn_model(self.settings, user_text, self.last_model))
                     self.messages = trim_history(self.messages, keep=TRIMMED_TO)
+                    self._last_turn = {"route": getattr(self.client, "last_route", "") or "Claude",
+                                       "seconds": time.monotonic() - began}
                     return
                 except Exception as exc2:  # Claude failed too: fall through and say why
                     print(f"[jarvis] Claude after OmniRoute failed: {exc2!r}", flush=True)
@@ -3542,6 +3768,8 @@ class Brain:
                 try:
                     await self._run(speak, turn_effort(self.settings, user_text), turn_model(self.settings, user_text, self.last_model))
                     self.messages = trim_history(self.messages, keep=TRIMMED_TO)
+                    self._last_turn = {"route": getattr(self.client, "last_route", "") or "Claude",
+                                       "seconds": time.monotonic() - began}
                     return
                 except Exception as exc3:
                     print(f"[jarvis] Again without old thinking: {exc3!r}", flush=True)
