@@ -376,3 +376,15 @@ def test_daily_send_watch_digs_deeper_asks_hawk_and_tells_the_owner(tmp_path, mo
     assert len(pushed) == 1 and hawk == [1]  # told once per check, Hawk asked once a day
     asyncio.run(run(15, 0))
     assert len(pushed) == 2
+
+
+def test_weekday_backup_sends_follow_ups_when_no_new_email_by_noon(tmp_path):
+    from hq import agents
+    b = Brain(tmp_path / "brain.db")
+    monday = datetime(2026, 11, 30, 12, 15)
+    assert not agents.weekday_backup(b, monday, {"first email": 0})  # not marked stalled yet
+    b.set("warden.deep.2026-11-30", True)
+    assert agents.weekday_backup(b, monday, {"first email": 0})
+    assert not agents.weekday_backup(b, monday, {"first email": 2})  # new emails went: rules as normal
+    assert not agents.weekday_backup(b, monday.replace(hour=11), {"first email": 0})
+    assert not agents.weekday_backup(b, datetime(2026, 11, 29, 13, 0), {"first email": 0})  # Sunday

@@ -482,7 +482,9 @@ async def warden(ctx: Ctx) -> str:
     else:  # owner, 9 Nov 2026: "you don't send follow ups during weekday, only weekend"
         caps["follow-up"] = 0
     sent ={k: outbox.sent_today_of(ctx, k) for k in caps}
-    await _daily_send_watch(ctx, now, sum(sent[k] for k in caps if caps[k]))
+    await _daily_send_watch(ctx, now, sum(sent.values()))  # any email today counts
+    if weekday_backup(b, now, sent):  # owner, 30 Nov 2026: "we can't go so long without" emails
+        caps["follow-up"] = int(b.get("settings.followups_per_day") or 15)
     if all(sent[k] >= caps[k] for k in caps):
         return f"today's limits reached ({caps['first email']} new emails, {caps['follow-up']} follow-ups)"
     total, done_n = sum(caps.values()), sum(min(sent[k], caps[k]) for k in caps)
@@ -499,6 +501,15 @@ async def warden(ctx: Ctx) -> str:
             return "; ".join(done + [said])
         done.append(said)
     return "; ".join(done)
+
+
+def weekday_backup(b, now, sent: dict) -> bool:
+    """On a weekday with no new email sent by 12:00 (none fit to send), the follow-ups that are due go instead, so
+    a day never passes with nothing (owner, 30 Nov 2026: "we can't go so long without"). Weekends are follow-ups
+    anyway."""
+    from hq import outbox
+    return (not outbox.weekend(now) and now.hour >= 12 and not sent.get("first email")
+            and bool(b.get(f"warden.deep.{now.date().isoformat()}")))
 
 
 async def _daily_send_watch(ctx: Ctx, now, sent_today: int) -> bool:
