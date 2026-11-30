@@ -267,3 +267,36 @@ def test_real_start_writes_log(tmp_path):
             break
         time.sleep(0.1)
     assert "hi" in log.read_text()
+
+
+def test_full_control_settings_values():
+    import pytest
+    assert bots.settings_value("send_per_day", "20") == 20
+    assert bots.settings_value("free_offer", "off") is False
+    assert bots.settings_value("videos", "on") is True
+    assert bots.settings_value("trade", "plumbers") == "plumbers"
+    with pytest.raises(ValueError):
+        bots.settings_value("send_per_day", "lots")
+
+
+def test_full_control_status_lines():
+    state = {"agents": [{"key": "warden", "name": "Vera", "title": "Quality Control", "status": "paused",
+                         "last": {"when": "09:15", "result": "sent the first email to X"}, "next": "09:30",
+                         "runs_today": 3, "wins_today": 1}],
+             "outbox": {"sent_today": 4, "cap": 15},
+             "brain": {"settings": {"free_offer": {"active": True, "target": 100, "yes": ["a"]}}}}
+    text = bots.status_lines(state)
+    assert "Vera (Quality Control): paused" in text and "4 of 15" in text and "1 of 100 said yes" in text
+    assert "Emails sent" not in bots.status_lines(state, "warden")
+
+
+def test_full_control_all_means_every_hq_agent():
+    named = bots.hq_named("all")
+    assert named and all(b.get("hq") for b in named)
+
+
+def test_full_control_actions_in_the_tool():
+    props = bots.tool_definitions()[0]["input_schema"]["properties"]
+    for action in ("status", "pause", "resume", "activity", "settings"):
+        assert action in props["action"]["enum"]
+    assert "free_offer" in props["setting"]["enum"]
