@@ -292,6 +292,27 @@ def discard(settings: Settings, args: dict) -> str:
     return f"Draft {d['id']} is discarded; nothing was sent."
 
 
+BOLD = re.compile(r"\*\*(.+?)\*\*", re.S)
+LINK = re.compile(r"(https?://[^\s<>()]+[^\s<>().,;:!?'\"])")
+
+
+def plain_and_html(body: str) -> tuple[str, str | None]:
+    """A body may mark a line **in bold** (owner, 30 Nov 2026). The plain text loses the stars; the HTML version shows
+    it in bold, with paragraphs and links kept. No stars: plain text only, as before."""
+    if not BOLD.search(body or ""):
+        return body, None
+    import html as _html
+    text = BOLD.sub(r"\1", body)
+    paras = []
+    for part in (body or "").split("\n\n"):
+        esc = _html.escape(part)
+        esc = BOLD.sub(r"<b>\1</b>", esc)
+        esc = LINK.sub(r'<a href="\1">\1</a>', esc)
+        paras.append("<p>" + esc.replace("\n", "<br>") + "</p>")
+    return text, ('<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.5;color:#222">'
+                  + "".join(paras) + "</div>")
+
+
 def send(settings: Settings, args: dict) -> str:
     rows = _load_drafts(settings)
     d = _find_draft(rows, args)
@@ -309,7 +330,10 @@ def send(settings: Settings, args: dict) -> str:
     if d.get("in_reply_to"):
         msg["In-Reply-To"] = d["in_reply_to"]
         msg["References"] = d.get("references") or d["in_reply_to"]
-    msg.set_content(d["body"])
+    text, html = plain_and_html(d["body"])
+    msg.set_content(text)
+    if html:  # owner, 30 Nov 2026: a line in bold needs an HTML part; the plain text still goes for every reader
+        msg.add_alternative(html, subtype="html")
     server, port = SMTP_HOSTS.get(host(settings), ("smtp.gmail.com", 465))
     if port == 465:
         with smtplib.SMTP_SSL(server, port, timeout=30) as smtp:
