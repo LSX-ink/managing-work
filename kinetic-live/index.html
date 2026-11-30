@@ -3042,14 +3042,14 @@ dialog.legal .legal-x { position: absolute; top: 0; right: 0; }
     // Shopify packages (same prices as Alfred's kinetic_sales.py)
     { id: "shopify_redesign", name: "Shopify store redesign", price: 595, shopify: true, weeks: "2 to 3 weeks", desc: "A new look for your existing Shopify store: a home page in your brand with movement and personality, product and collection pages to match, a speed clean-up and 2 rounds of changes. Your products, orders and customers stay where they are." },
     { id: "shopify_setup", name: "Shopify store setup", price: 995, shopify: true, weeks: "3 to 5 weeks", desc: "A new Shopify store designed and set up for you: a theme that feels like your brand, up to 25 products added, collections, payments, delivery and tax settings, a reviews app and 3 rounds of changes." },
+    // owner, 30 Nov 2026: "add logo design into the pay area rather than an add on": a choice of its own, payable by card
+    { id: "logo", name: "Logo design", price: 150, desc: "A simple, professional logo in your colours. You get two first ideas, two rounds of changes, and files ready for your website, social media and print." },
     // Site maintenance, monthly (owner, 30 Nov 2026): starter one-page £20, business 1 to 5 pages £25, more than 5 pages £30
     { id: "maint_starter", name: "Site maintenance: Starter", price: 20, monthly: true, desc: "For one-page websites. Hosting, security, backups and the changes you ask for, made within 2 hours with a preview first." },
     { id: "maint_business", name: "Site maintenance: Business", price: 25, monthly: true, desc: "For websites of 1 to 5 pages. Hosting, security, backups and the changes you ask for, made within 2 hours with a preview first." },
     { id: "maint_large", name: "Site maintenance: 5+ pages", price: 30, monthly: true, desc: "For websites of more than 5 pages. Hosting, security, backups and the changes you ask for, made within 2 hours with a preview first." },
   ];
   const ADDONS = [
-    { id: "logo", name: "Logo design", price: 150,
-      info: "A simple, professional logo in your colours. You get two first ideas, two rounds of changes, and files ready for your website, social media and print." },
     { id: "copy", name: "Copywriting, per page", price: 60, per: "pages",
       info: "We write the words for one page of your site after a short chat with you. Clear, friendly, and written so Google understands what you do." },
     { id: "booking", name: "Online booking", price: 200,
@@ -3160,9 +3160,9 @@ dialog.legal .legal-x { position: absolute; top: 0; right: 0; }
     showTotal(total);
     $("#q-lines").innerHTML = lines.map(([n, v]) => `<dt>${n}</dt><dd>${v < 0 ? "\u2212" + money(-v) : money(v)}</dd>`).join("") +
       (state.existing && !existingOff(p) ? `<dt>Existing website discount</dt><dd>Business or Shop only</dd>` : "") +
-      `<dt>Deposit to start (50%)</dt><dd>${money(total / 2)}</dd>` + (state.care ? `<dt>Hosting and care (monthly, from go-live)</dt><dd>${money(carePrice())}/month</dd>` : "");
+      `<dt>Deposit to start (50%)</dt><dd>${money(total / 2)}</dd>` + (state.care && p.id !== "logo" ? `<dt>Hosting and care (monthly, from go-live)</dt><dd>${money(carePrice())}/month</dd>` : "");
     $("#care-price").textContent = `${money(carePrice())}/mo`;
-    $("#q-time").textContent = "Ready in " + p.weeks + " from your go-ahead";
+    $("#q-time").textContent = p.weeks ? "Ready in " + p.weeks + " from your go-ahead" : "";
     state.total = total; summary();
   }
 
@@ -3175,7 +3175,7 @@ dialog.legal .legal-x { position: absolute; top: 0; right: 0; }
     $("#s-pack").textContent = (PACKS.find(p => p.id === state.pack) || PACKS[1]).name;
     const pk = PACKS.find(p => p.id === state.pack) || PACKS[1];
     $("#s-total").textContent = pk.monthly ? money(pk.price) + "/month" :
-      money(state.total || 895) + (state.care ? ` + ${money(carePrice())}/month` : "") + (discountFor(pk) ? ` (${discountShort(pk)})` : "");
+      money(state.total || 895) + (state.care && pk.id !== "logo" ? ` + ${money(carePrice())}/month` : "") + (discountFor(pk) ? ` (${discountShort(pk)})` : "");
   }
   const draft = store.get("brief") || {};
   ["name", "biz", "email", "phone", "what", "current", "look", "like", "ref", "when"].forEach(k => {
