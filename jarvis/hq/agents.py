@@ -583,10 +583,12 @@ async def _send_first(ctx: Ctx) -> str:
     looked = 0
     await outbox.check_companies(ctx)  # UK leads that are limited companies can be emailed too (PECR)
     handmade = handmade_only(b)
+    free_said = ""
     if outbox.free_offer_on(b):  # owner, 24 Nov 2026: the free website offer, to businesses with weak websites
         said = await _send_free_first(ctx)
         if said.startswith("sent") or not handmade:
             return said
+        free_said = said
     for p in outbox.candidates(s, outbox.limited_companies(b)):  # 2. a first email to the best fresh lead we can email
         if b.get(f"skip.{p['id']}"):
             continue
@@ -646,7 +648,7 @@ async def _send_first(ctx: Ctx) -> str:
             note_first_sent(b, p)
             return said
     if handmade:
-        return "no hand-built 3D mock-ups waiting to be emailed"
+        return (f"free offer: {free_said}; " if free_said else "") + "no hand-built 3D mock-ups waiting to be emailed"
     return "no fresh leads with an email address right now (Hawk will find more)"
 
 
@@ -664,16 +666,19 @@ async def _send_free_first(ctx: Ctx) -> str:
     for p in leads:
         if b.get(f"skip.{p['id']}") or b.get(f"strong_site.{p['id']}"):
             continue
-        if not p.get("audit") and p.get("website") and is_trade(p) and audits < 6:  # trades not checked yet: check now
+        if not p.get("audit") and b.get(f"audit.{p['id']}"):
+            p["audit"] = b.get(f"audit.{p['id']}")
+        # Leads whose website hasn't been checked yet are checked now, trades first (they're sorted first). 30 Nov
+        # 2026: only trades were checked, so from 25 Nov the offer ran dry with 370 other leads never looked at.
+        if not p.get("audit") and p.get("website") and audits < 8 and (b.get(f"audit_failed.{p['id']}") or 0) < 2:
             audits += 1
             import kinetic_find as kf
             try:
-                p["audit"] = b.get(f"audit.{p['id']}") or await asyncio.wait_for(kf.audit_url(ctx.http, p["website"]), 45)
+                p["audit"] = await asyncio.wait_for(kf.audit_url(ctx.http, p["website"]), 45)
                 b.set(f"audit.{p['id']}", p["audit"])
-            except Exception:
+            except Exception:  # a site that won't load is tried once more on a later run, then left
+                b.set(f"audit_failed.{p['id']}", (b.get(f"audit_failed.{p['id']}") or 0) + 1)
                 continue
-        if not p.get("audit") and b.get(f"audit.{p['id']}"):
-            p["audit"] = b.get(f"audit.{p['id']}")
         if not outbox.weak_site(p):
             continue
         if is_barber(p) and not barber_allowed(b):
