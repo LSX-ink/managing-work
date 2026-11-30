@@ -53,6 +53,26 @@ def test_say_that_again_is_recognised():
     assert json.loads(run.stdout) == [True, True, True, True, False, False]
 
 
+SLOW_SCRIPT = """
+const src = require('fs').readFileSync(process.argv[1], 'utf8').replace(/\\r\\n/g, '\\n');
+const line = src.split('\\n').find((l) => l.startsWith('const SLOW_REPEAT = '));
+eval(line.replace('const SLOW_REPEAT', 'globalThis.SLOW_REPEAT'));
+console.log(JSON.stringify(JSON.parse(process.argv[2]).map((t) => SLOW_REPEAT.test(t))));
+"""
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs node")
+def test_say_that_again_slowly_is_recognised():
+    texts = ["Say that again slowly", "Alfred, can you repeat that more slowly please?", "say it slower",
+             "slowly this time", "one more time, slowly", "too fast, say that again",
+             "say that again", "slow down", "drive slowly to the shop"]
+    run = subprocess.run(["node", "-e", SLOW_SCRIPT, str(MAIN), json.dumps(texts)],
+                         capture_output=True, text=True, check=True)
+    assert json.loads(run.stdout) == [True, True, True, True, True, True, False, False, False]
+    src = MAIN.read_text(encoding="utf-8")
+    assert "msg.slow ? SLOW : 1" in src and "repeatLast(true)" in src
+
+
 QUICK_SCRIPT = """
 const src = require('fs').readFileSync(process.argv[1], 'utf8').replace(/\\r\\n/g, '\\n');
 const a = src.indexOf('const QUICK = ['), b = src.indexOf('];', a) + 2;

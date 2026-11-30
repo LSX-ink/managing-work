@@ -606,7 +606,7 @@ function playNext() {
         const bytes = Uint8Array.from(atob(msg.audio), (c) => c.charCodeAt(0));
         const url = URL.createObjectURL(new Blob([bytes], { type: 'audio/mpeg' }));
         const audio = new Audio(url);
-        audio.playbackRate = Math.min(2, Math.max(0.5, speechRate() * savedRate()));   // "talk faster" works on every voice
+        audio.playbackRate = Math.min(2, Math.max(0.5, speechRate() * savedRate() * (msg.slow ? SLOW : 1)));   // "talk faster" works on every voice
         audio.volume = voiceVolume();
         currentAudio = audio;
         audio.onended = audio.onerror = () => { URL.revokeObjectURL(url); finish(); };
@@ -622,7 +622,7 @@ function playNext() {
             const utterance = new SpeechSynthesisUtterance(part);
             utterance.lang = config.speechLang;
             if (voice) utterance.voice = voice;
-            utterance.rate = Math.min(2, Math.max(0.3, (Number(prefs.rate) || 1) * speechRate()));
+            utterance.rate = Math.min(2, Math.max(0.3, (Number(prefs.rate) || 1) * speechRate() * (msg.slow ? SLOW : 1)));
             utterance.pitch = Number(prefs.pitch) || 1;
             utterance.volume = voiceVolume();
             if (i === chunks.length - 1) utterance.onend = once;
@@ -707,9 +707,12 @@ function quickCommand(text) {
 // "Say that again": replay Alfred's last answer straight away, without asking Claude.
 let lastAnswer = [];
 const REPEAT = /^(?:(?:hey |ok |okay )?(?:alfred|alfie|jarvis),? )?(?:say that again|repeat that|repeat|can you repeat that|what did you say|pardon|come again|sorry what|say again)(?:,? (?:alfred|jarvis|please))*[.?!]?$/i;
-function repeatLast() {
+// "Say that again slowly": the same replay at three quarters speed, just this once (your speed setting stays as it is).
+const SLOW_REPEAT = /^(?:(?:hey |ok |okay )?(?:alfred|alfie|jarvis),? )?(?:(?:can you |could you )?(?:say|repeat) (?:that|it)(?: again| one more time)? (?:more )?(?:slowly|slower)|(?:again,? )?(?:more )?slowly(?: this time)?|slower this time|one more time,? slowly|(?:sorry,? )?(?:you(?:'re| are) )?too fast,? (?:say|repeat) (?:that|it) again)(?:,? (?:alfred|jarvis|please))*[.?!]?$/i;
+const SLOW = 0.75;
+function repeatLast(slow = false) {
     if (!lastAnswer.length) return false;
-    lastAnswer.forEach((m) => queue.push({ ...m, part: true }));   // no new captions or transcript lines
+    lastAnswer.forEach((m) => queue.push({ ...m, part: true, slow }));   // no new captions or transcript lines
     playNext();
     return true;
 }
@@ -718,6 +721,7 @@ function repeatLast() {
 function heard(text) {
     const recent = Date.now() - lastSpokeAt < FOLLOW_UP_MS;
     const forMe = recent || !wakeOnly || calledByName(text);
+    if (SLOW_REPEAT.test(text.trim()) && forMe && repeatLast(true)) return;
     if (REPEAT.test(text.trim()) && forMe && repeatLast()) return;
     if (forMe && quickCommand(text)) return;
     if (onlyName(text)) {
