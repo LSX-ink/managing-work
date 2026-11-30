@@ -291,7 +291,7 @@ def test_outreach_drafts_are_never_sent(s):
                            "use on a phone: it shows as a tiny desktop page")
     assert ("So I made you this: a free example of a new home page for Joe's Barbers. It's attached (Joe's Barbers "
             "home page mock-up.html)") in body and "\n\nSee your design before you pay anything.\n\n" in body
-    assert "No padlock" in body and "no thanks" in body and "Thanks,\nAlfred, Kinetic Web Designs\n07000" in body
+    assert "No padlock" in body and "Reply STOP" in body and "Thanks,\nAlfred, Kinetic Web Designs\n07000" in body
     assert "Lee" not in body  # signed by Alfred for the business, never the user's own name
     assert "Nothing has been sent" in email and "sole traders" in email
     mock = "Kinetic Web Designs/Mockups/Joe's Barbers/Joe's Barbers home page mock-up.html"
@@ -463,7 +463,7 @@ def test_finder_works_worldwide_and_keeps_the_country(s, monkeypatch):
         finder(s, action="prospects", country="Kenya")
     email = sales(s, action="outreach", client="Sal's Cafe", channel="email")
     assert "Websites start from about ₦770,000 (£395)" in email.card["text"] and "NDPR" in email
-    assert email.card["text"].endswith(world.OPT_OUT) and "a web designer based in the UK" not in email.card["text"]
+    assert email.card["text"].endswith(world.EMAIL_OPT_OUT) and "a web designer based in the UK" not in email.card["text"]
 
 
 def test_outreach_abroad_is_translated_with_english_underneath(s, monkeypatch):
@@ -482,7 +482,7 @@ def test_outreach_abroad_is_translated_with_english_underneath(s, monkeypatch):
     monkeypatch.setattr(helpers, "_client", None)
     plain = sales(s, action="outreach", client="Bar Madrid", country="Spain", channel="email")
     assert "couldn't translate it into Spanish" in plain and "English version" not in plain.card["text"]
-    assert "€459" in plain.card["text"] and plain.card["text"].endswith(world.OPT_OUT)
+    assert "€459" in plain.card["text"] and plain.card["text"].endswith(world.EMAIL_OPT_OUT)
 
 
 # ---- outreach tracker ----------------------------------------------------------------
@@ -562,7 +562,7 @@ def test_four_follow_ups_at_3_7_14_and_21_days_then_stop(s):
     assert "a polite follow-up" in out and "one of 4 follow-ups" in out
     assert body.startswith("Subject: Following up: Joe's Barbers's website") and "Hi Joe," in body
     assert "following up on my email from" in body and "Alfred, Kinetic Web Designs" in body and "Lee" not in body
-    assert "half when we start building, half once everything's complete" in body and body.endswith(world.OPT_OUT)
+    assert "half when we start building, half once everything's complete" in body and body.endswith(world.EMAIL_OPT_OUT)
     assert "klarna" not in body.lower() and "monthly payment" not in body.lower()
     assert "Outreach follow-up email " + st.today().isoformat() + ".md" in outreach_files(s, "Joe's Barbers")
     assert lead(s, "Joe's Barbers")["follow_up_drafted"] == st.today().isoformat()
@@ -603,7 +603,7 @@ def test_four_follow_ups_at_3_7_14_and_21_days_then_stop(s):
     assert "short last follow-up" in last and "It's their last follow-up" in last
     assert body.startswith("Subject: Last note: Joe's Barbers's website") and "One last note from me" in body
     assert "mock-up I made for you is still yours" in body and "won't message again" in body
-    assert "Websites start from" not in body and body.endswith(world.OPT_OUT) and "Lee" not in body
+    assert "Websites start from" not in body and body.endswith(world.EMAIL_OPT_OUT) and "Lee" not in body
     said = days_on(21, "dm")
     assert "5 messages in all" in said and lead(s, "Joe's Barbers")["messages"] == 5 == ko.MAX_MESSAGES
     assert "Nobody is due a follow-up" in track(s, action="follow_ups")

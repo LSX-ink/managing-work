@@ -132,6 +132,8 @@ RULES = {
 DEFAULT_RULE = ("Check the local rules before cold emailing: use only contact details they publish, say who you are, "
                 "keep it relevant, include an opt-out and stop if they ask.")
 OPT_OUT = "If you'd rather not hear from me, just reply 'no thanks' and I won't contact you again."
+# owner, 30 Nov 2026: the opt-out at the bottom of every email (DMs keep the line above)
+EMAIL_OPT_OUT = "Don't want emails from us? Reply STOP."
 
 
 def country_code(value) -> str:

@@ -1097,7 +1097,7 @@ def outreach_draft(settings: Settings, args: dict, channel: str = "", video: str
     price = (f"A Shopify store redesign is {start}, and you pay {terms}. You keep your Shopify plan and pay Shopify "
              "directly for it, as you do now." if store else f"Websites start from {start}, and you pay {terms}.")
     bullets = "\n".join(f"- {x[0].upper() + x[1:]}" for x in points)
-    opt_out = world.OPT_OUT
+    opt_out = world.EMAIL_OPT_OUT if channel == "email" else world.OPT_OUT  # owner, 30 Nov 2026
     first = f"{hook} {opener}" if opener else f"{hook}\n\n{offer}"
     if channel == "email":
         subject = f"I made this for {name}" if gift else \

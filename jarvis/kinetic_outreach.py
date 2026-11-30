@@ -415,7 +415,7 @@ def follow_up_draft(settings: Settings, args: dict) -> dict:
                 "running a business is, so I'll keep this short."
         bow_out = "If now isn't the right time, that's absolutely fine."
     offer = f"{offer} {st.PREVIEW}"  # every follow-up says it too
-    opt_out = world.OPT_OUT
+    opt_out = world.EMAIL_OPT_OUT if channel == "email" else world.OPT_OUT  # owner, 30 Nov 2026
     subject = f"Last note: {name}'s website" if last else f"Following up: {name}'s website"
     if channel == "email":
         address = me["address"] or ("[your postal address]" if world.rules_of(country) in ("us", "ca") else "")
