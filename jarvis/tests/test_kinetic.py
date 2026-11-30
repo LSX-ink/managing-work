@@ -817,7 +817,15 @@ def test_google_places_bad_key_falls_back_to_openstreetmap(s, monkeypatch):
     assert queries and kf.places_used["calls"] == 1
 
 
-def test_founding_offer_never_stacks_with_the_existing_website_discount(s):
+def test_founding_offer_is_off_now(s):
+    """Owner, 30 Nov 2026: the founding client offer was removed."""
+    import pytest
+    with pytest.raises(ValueError):
+        sales(s, action="quote", client="Ada", package="business", founding=True)
+
+
+def test_founding_offer_never_stacks_with_the_existing_website_discount(s, monkeypatch):
+    monkeypatch.setattr(ks, "FOUNDING_PLACES", 3)  # the mechanism, as it worked while the offer ran
     out = sales(s, action="quote", client="Ada", package="business", founding=True)
     q = st.rows_of(s, st.QUOTES)[0]
     assert q["total"] == 795 and q["founding_discount"] == 100 and q["rebuild_discount"] == 0
@@ -853,6 +861,7 @@ def test_invoice_has_half_and_half_terms_and_the_plan_link(s):
 
 
 def test_review_and_referral_requests_for_won_clients(s, monkeypatch):
+    monkeypatch.setattr(ks, "FOUNDING_PLACES", 3)  # founding clients from when the offer ran
     from dataclasses import replace
     assert "No won clients yet" in track(s, action="ask_reviews")
     track(s, action="mark", business="Bloom", status="interested")
