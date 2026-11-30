@@ -667,7 +667,9 @@ FOLLOW_US = "You can see more of our work, and follow us, on Instagram: https://
 # pictures in a professional setting we do that too for 20 pounds a month", in every email and DM
 CHANGES_OFFER = ("Already have a website you're happy with? We can look after it instead: monthly changes to the "
                  "wording and design, and adding new pictures, all done professionally. It's £20 a month if your "
-                 "website is a single page, £25 for up to 5 pages and £30 for more than 5 pages.")
+                 "website is a single page, £25 for up to 5 pages and £30 for more than 5 pages. Just email us the "
+                 "changes you want and we'll make them within 2 hours.")
+# owner, 30 Nov 2026: "Add that to our daily emails: within 2 hours"
 # owner, 16 Nov 2026: single page £20, up to 5 pages £25, more than 5 pages £30
 
 
@@ -987,7 +989,7 @@ def free_offer_follow_up(settings, row: dict) -> tuple[str, str] | None:
             "permission to show the finished site in our portfolio, and it's open to the first 100 businesses who say "
             "yes.\n\n"
             "Whatever you decide, we're happy to look after your website for you: anything you need changed, just "
-            "email us.\n\n"
+            "email us and we'll make the changes within 2 hours.\n\n"
             "If you're interested, just reply \"yes\". You can see our work at kineticwebdesigns.co.uk and on Instagram "
             f"@kineticwebdesigns.\n\n{tail}")
     return possessive(f"Re: A free new website for {name}", name), possessive(body, name)
