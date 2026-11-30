@@ -345,3 +345,34 @@ def test_free_offer_also_takes_ok_sites_with_one_clear_problem():
     assert not outbox.weak_site(small)
     great = {**booking, "audit": {**booking["audit"], "score": 95}}
     assert not outbox.weak_site(great)
+
+
+def test_daily_send_watch_digs_deeper_asks_hawk_and_tells_the_owner(tmp_path, monkeypatch):
+    """Owner, 30 Nov 2026: "Make sure emails get sent out everyday"."""
+    import asyncio
+    import alerts
+    from hq import agents
+    b = Brain(tmp_path / "brain.db")
+    pushed, hawk = [], []
+    async def push(settings, text, kind):
+        pushed.append(text)
+    async def scout(ctx):
+        hawk.append(1)
+        return "found leads"
+    monkeypatch.setattr(alerts, "push", push)
+    monkeypatch.setattr(agents, "scout", scout)
+    ctx = agents.Ctx(None, b, None)
+
+    async def run(hour, sent):
+        r = await agents._daily_send_watch(ctx, datetime(2026, 11, 30, hour, 5), sent)
+        await asyncio.sleep(0)
+        return r
+    assert asyncio.run(run(10, 0)) is False and not pushed  # too early to worry
+    assert asyncio.run(run(12, 3)) is False and not pushed  # emails went: all good
+    b.set("warden.why_none.2026-11-30", "no businesses with weak websites waiting")
+    assert asyncio.run(run(12, 0)) is True
+    assert b.get("warden.deep.2026-11-30") and hawk == [1] and len(pushed) == 1 and "weak websites" in pushed[0]
+    asyncio.run(run(13, 0))
+    assert len(pushed) == 1 and hawk == [1]  # told once per check, Hawk asked once a day
+    asyncio.run(run(15, 0))
+    assert len(pushed) == 2

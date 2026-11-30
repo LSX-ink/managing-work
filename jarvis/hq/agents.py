@@ -482,6 +482,7 @@ async def warden(ctx: Ctx) -> str:
     else:  # owner, 9 Nov 2026: "you don't send follow ups during weekday, only weekend"
         caps["follow-up"] = 0
     sent ={k: outbox.sent_today_of(ctx, k) for k in caps}
+    await _daily_send_watch(ctx, now, sum(sent[k] for k in caps if caps[k]))
     if all(sent[k] >= caps[k] for k in caps):
         return f"today's limits reached ({caps['first email']} new emails, {caps['follow-up']} follow-ups)"
     total, done_n = sum(caps.values()), sum(min(sent[k], caps[k]) for k in caps)
@@ -494,9 +495,43 @@ async def warden(ctx: Ctx) -> str:
             break
         said = await _send_one(ctx, open_)
         if not said.startswith("sent"):
+            b.set(f"warden.why_none.{now.date().isoformat()}", said)
             return "; ".join(done + [said])
         done.append(said)
     return "; ".join(done)
+
+
+async def _daily_send_watch(ctx: Ctx, now, sent_today: int) -> bool:
+    """Owner, 30 Nov 2026: "Make sure emails get sent out everyday". From 25 to 27 Nov Vera sent nothing for three
+    weekdays and no one was told. Now, when nothing has gone by 11:00, she looks much harder for businesses (more
+    websites checked per run) and asks Hawk for fresh leads; at 12:00 and again at 15:00 with still nothing sent,
+    the owner's phone gets told why. Returns True while the day is stalled."""
+    from hq import outbox
+    b = ctx.brain
+    day = now.date().isoformat()
+    if sent_today or now.hour < 11:
+        return False
+    b.set(f"warden.deep.{day}", True)  # _send_free_first checks far more websites while this is set
+    if not b.get(f"warden.hawk_nudged.{day}"):
+        b.set(f"warden.hawk_nudged.{day}", True)
+        try:
+            asyncio.get_running_loop().create_task(scout(ctx))
+            b.log("warden", "no emails sent yet today, so I asked Hawk for fresh leads", "warn")
+        except Exception:
+            pass
+    for hour in (12, 15):
+        if now.hour >= hour and not b.get(f"warden.alerted.{day}.{hour}"):
+            b.set(f"warden.alerted.{day}.{hour}", True)
+            why = b.get(f"warden.why_none.{day}") or "nothing passed the checks"
+            kind = "follow-ups" if outbox.weekend(now) else "new emails"
+            note = f"No {kind} have gone out yet today ({now.strftime('%H:%M')}). Vera's last answer: {why}."
+            b.log("warden", note, "warn")
+            try:
+                import alerts
+                await alerts.push(ctx.settings, note, "lead")
+            except Exception:
+                pass
+    return True
 
 
 async def _send_one(ctx: Ctx, open_: list[str] | None = None) -> str:
@@ -670,7 +705,7 @@ async def _send_free_first(ctx: Ctx) -> str:
             p["audit"] = b.get(f"audit.{p['id']}")
         # Leads whose website hasn't been checked yet are checked now, trades first (they're sorted first). 30 Nov
         # 2026: only trades were checked, so from 25 Nov the offer ran dry with 370 other leads never looked at.
-        if not p.get("audit") and p.get("website") and audits < 8 and (b.get(f"audit_failed.{p['id']}") or 0) < 2:
+        if not p.get("audit") and p.get("website") and audits < (25 if b.get(f"warden.deep.{today}") else 8) and (b.get(f"audit_failed.{p['id']}") or 0) < 2:
             audits += 1
             import kinetic_find as kf
             try:
