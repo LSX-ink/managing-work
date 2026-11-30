@@ -14,6 +14,6 @@ export const onRequestGet = handle(async ({ request, env }) => {
   if (!c) return go("/signin/?new=1&next=" + encodeURIComponent("/api/client/pay?item=" + id));
   const stripe = new URL(item.link);
   stripe.searchParams.set("prefilled_email", c.email);
-  stripe.searchParams.set("client_reference_id", "client_" + c.id);
+  stripe.searchParams.set("client_reference_id", "client_" + c.id + "__" + item.id);  // which service, for Penny
   return go(stripe.toString());
 });

@@ -66,6 +66,20 @@ function subscriptionStmt(DB, s) {
       Date.now(), s.livemode ? 1 : 0);
 }
 
+// A paid one-off Payment Link checkout: which client paid for which service (client_reference_id "client_<id>__<item>")
+function cardPaymentStmt(DB, c) {
+  if (c.mode !== "payment" || c.payment_status !== "paid") return null;
+  const ref = String(c.client_reference_id || "");
+  const m = ref.match(/^client_(\d+)(?:__([a-z0-9_]{1,40}))?$/);
+  const d = c.customer_details || {};
+  const link = typeof c.payment_link === "string" ? c.payment_link : c.payment_link && c.payment_link.id;
+  return DB.prepare(
+    `INSERT OR IGNORE INTO card_payments (id, item, client_id, email, name, amount, currency, payment_link, created, livemode)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    .bind(c.id, m && m[2] || null, m ? +m[1] : null, (clip(d.email, 200) || "").toLowerCase() || null, clip(d.name, 120),
+      c.amount_total || 0, clip(c.currency, 8), clip(link, 80), ms(c.created) || Date.now(), c.livemode ? 1 : 0);
+}
+
 function checkoutStmt(DB, c) {
   const sub = typeof c.subscription === "string" ? c.subscription : c.subscription && c.subscription.id;
   if (c.mode !== "subscription" || !sub) return null;
@@ -103,8 +117,8 @@ export async function onRequestPost({ request, env }) {
       rows.push(refundRow(obj, null)); break;
     case "checkout.session.completed":
     case "customer.subscription.created": case "customer.subscription.updated": case "customer.subscription.deleted": {
-      const stmt = event.type === "checkout.session.completed" ? checkoutStmt(DB, obj) : subscriptionStmt(DB, obj);
-      if (!stmt) return json({ received: true, ignored: "not a subscription checkout" });
+      const stmt = event.type === "checkout.session.completed" ? (checkoutStmt(DB, obj) || cardPaymentStmt(DB, obj)) : subscriptionStmt(DB, obj);
+      if (!stmt) return json({ received: true, ignored: "not a subscription or paid checkout" });
       await DB.batch([stmt, DB.prepare("INSERT OR IGNORE INTO stripe_events (id, type, received) VALUES (?, ?, ?)")
         .bind(event.id, event.type, Date.now())]);
       return json({ received: true, stored: 1 });
