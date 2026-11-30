@@ -1404,7 +1404,7 @@ dialog.legal .legal-x { position: absolute; top: 0; right: 0; }
       <div>
         <div class="packs" role="radiogroup" aria-label="Website package" id="packs"></div>
         <label class="addon existing"><input type="checkbox" id="existing"><span><b>I already have a website</b><br>Get 20% off a Business website or Online shop when we rebuild your current site.</span><em>20% off</em></label>
-        <label class="addon existing kx-conv" id="founding-row"><input type="checkbox" id="founding"><span><b>Founding client offer</b><br>£100 off any website for one of our first <span id="founding-left">3</span> clients, in return for an honest Google review and letting us show your site. Not combined with the 20% off; you get whichever saves you more.</span><em>£100 off</em></label>
+        <label class="addon existing kx-conv" id="founding-row" hidden><input type="checkbox" id="founding"><span><b>Founding client offer</b><br>£100 off any website for one of our first <span id="founding-left">3</span> clients, in return for an honest Google review and letting us show your site. Not combined with the 20% off; you get whichever saves you more.</span><em>£100 off</em></label>
         <h3 class="addons-title">Add-ons</h3>
         <div class="addons" id="addons"></div>
       </div>
@@ -1475,7 +1475,6 @@ dialog.legal .legal-x { position: absolute; top: 0; right: 0; }
       <details><summary>What do I need to give you?</summary><p>Your vision in your own words, your three colours, and your logo and photos if you have them. No logo? Logo design is £150. No photos? Photo editing and stock images are £100.</p></details>
       <details><summary>Can I ask for changes?</summary><p>Yes. Starter websites include 2 rounds of changes and Business websites and shops include 3.</p></details>
       <details><summary>What's in monthly hosting and care?</summary><p>Your domain name, fast and secure hosting, security updates, backups and small text changes, from £20 a month: £20 if your website is a single page, £25 for up to 5 pages and £30 for more than 5 pages or an online shop. Need lots of big videos or downloads? Extra file storage is £5 a month per 10 GB.</p></details>
-      <details><summary>What's the founding client offer?</summary><p>We're taking on our first few clients at £100 off any website. In return we ask for an honest Google review and permission to show your site as an example of our work. Tick "Founding client offer" in the quote while places last.</p></details>
       <details><summary>Do you have a referral reward?</summary><p>Yes. Recommend us to another business, and when their website goes live your next month of hosting and care is free. Ask them to put your name in the "Did someone recommend us?" box in their brief. There's no limit, so five referrals means five free months.</p></details>
       <details><summary>Do you work with Shopify?</summary><p>Yes. A Shopify store redesign (£595) gives your existing store a new look with movement and personality, built on a copy so your shop keeps selling. A Shopify store setup (£995) builds you a new store with up to 25 products, payments and delivery ready. You see your design before you pay anything, then pay half when we start building and half once everything's complete. Shopify's own monthly plan is paid by you, directly to Shopify.</p></details>
       <details><summary>Who owns my website and domain?</summary><p>You do. Your domain is registered in your name and your accounts belong to you. If you ever leave, we hand everything over.</p></details>
@@ -2982,7 +2981,7 @@ dialog.legal .legal-x { position: absolute; top: 0; right: 0; }
   const EXISTING_OFF = 0.2;
   // Founding client offer: £100 off any package for the first few clients. Lower FOUNDING_LEFT as places
   // go; at 0 the offer disappears from the page.
-  const FOUNDING_LEFT = 3, FOUNDING_OFF = 100;
+  const FOUNDING_LEFT = 0, FOUNDING_OFF = 100;  // owner, 30 Nov 2026: founding client offer removed
   const existingOff = p => state.existing && (p.id === "business" || p.id === "shop") ? Math.round(p.price * EXISTING_OFF) : 0;
   const foundingOff = () => state.founding && FOUNDING_LEFT > 0 ? FOUNDING_OFF : 0;
   const discountFor = p => Math.max(existingOff(p), foundingOff());
