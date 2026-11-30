@@ -18,12 +18,20 @@
   <section id="mysite" aria-labelledby="s-t">
     <h2 id="s-t">Your website</h2>
     <div id="site-show" hidden><p class="siteline"><a id="site-link" href="#" target="_blank" rel="noopener"></a> <button class="link" id="site-edit" type="button">Change</button></p></div>
+    <p class="muted" id="site-health" hidden></p>
     <form id="site-form" novalidate hidden>
       <label for="site-input">Website address</label>
       <input id="site-input" type="text" inputmode="url" autocomplete="url" placeholder="yourbusiness.co.uk">
       <p class="msg bad" id="site-err" role="alert" hidden></p>
       <button class="btn" type="submit">Save</button>
     </form>
+  </section>
+
+  <section id="refer" aria-labelledby="r-t">
+    <h2 id="r-t">Refer a business, get a month free</h2>
+    <p class="muted">When a business you recommend gets a website with us, your next month of hosting and care is free. There's no limit: five referrals, five free months.</p>
+    <div class="refrow"><input id="ref-link" type="text" readonly aria-label="Your referral link"><button class="btn ghost" id="ref-copy" type="button">Copy link</button></div>
+    <p class="muted" id="ref-msg" role="status"></p>
   </section>
 
   <section id="setpw" aria-labelledby="setpw-t" hidden>

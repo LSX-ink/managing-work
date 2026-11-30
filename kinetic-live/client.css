@@ -85,3 +85,9 @@ h3.sub{font-size:15px;margin:22px 0 8px}
 .req .preview .row{display:flex;gap:8px;flex-wrap:wrap}
 .req .preview textarea{width:100%;box-sizing:border-box;font:inherit;padding:8px;border-radius:8px;border:1px solid var(--line)}
 .req .tag.act{background:#5b5bd6;color:#fff}
+
+/* refer a business (owner, 30 Nov 2026) */
+.refrow{display:flex;gap:8px;flex-wrap:wrap}
+.refrow input{flex:1 1 220px;min-width:0}
+.refrow .btn{width:auto;flex:0 0 auto}
+#site-health{margin-top:6px}

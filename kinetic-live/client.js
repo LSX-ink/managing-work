@@ -114,12 +114,30 @@ window.KC = (() => {
       if (mySite && !$("#ch-site").value) $("#ch-site").value = mySite;
     };
     drawSite();
+    // owner, 30 Nov 2026: is their website up, and how fast? Checked when they open their account
+    async function drawHealth() {
+      const h = $("#site-health"); if (!mySite) { show(h, false); return; }
+      const r = await fetch("/api/client/health", { credentials: "same-origin" }).then(x => x.json()).catch(() => ({}));
+      if (!r.checked) { show(h, false); return; }
+      h.textContent = r.up ? "Your website is up and answered in " + (r.ms / 1000).toFixed(1) + " seconds (checked just now)."
+        : "We couldn't reach your website just now. Send us a change request or reply to any of our emails and we'll look straight away.";
+      show(h, true);
+    }
+    drawHealth();
+    // owner, 30 Nov 2026: refer a business, get a month free (the link fills in "Did someone recommend us?")
+    const refName = () => pretty(mySite) || who.name || "";
+    const drawRef = () => { $("#ref-link").value = "https://kineticwebdesigns.co.uk/?ref=" + encodeURIComponent(refName()); };
+    drawRef();
+    $("#ref-copy").addEventListener("click", async () => {
+      try { await navigator.clipboard.writeText($("#ref-link").value); $("#ref-msg").textContent = "Copied. Send it to a business you know."; }
+      catch { $("#ref-link").select(); $("#ref-msg").textContent = "Press copy on your keyboard to copy it."; }
+    });
     $("#site-edit").addEventListener("click", () => { $("#site-input").value = mySite; show($("#site-show"), false); show($("#site-form"), true); $("#site-input").focus(); });
     $("#site-form").addEventListener("submit", async ev => {
       ev.preventDefault();
       const r = await post("/api/client/website", { website: $("#site-input").value.trim() });
       if (!r.ok) { $("#site-err").textContent = r.d.error || "That didn't save."; show($("#site-err"), true); return; }
-      show($("#site-err"), false); mySite = r.d.website; $("#ch-site").value = mySite; drawSite();
+      show($("#site-err"), false); mySite = r.d.website; $("#ch-site").value = mySite; drawSite(); drawRef(); drawHealth();
     });
 
     // after "Forgot your password?" (or a Google account with no password yet): choose a password

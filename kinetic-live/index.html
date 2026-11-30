@@ -1505,6 +1505,7 @@ dialog.legal .legal-x { position: absolute; top: 0; right: 0; }
         <div class="f"><label for="v-look">How would you like it to look and feel?</label><textarea id="v-look" placeholder="Calm and premium, lots of photos of our work, easy to book…" required></textarea></div>
         <div class="f"><label for="v-like">Websites you like (optional)</label><input id="v-like" placeholder="Links or names, and what you like about them"></div>
         <div class="f"><label for="v-ref">Did someone recommend us? (optional)</label><input id="v-ref" placeholder="Their name or business, so we can thank them"></div>
+        <script>/* owner, 30 Nov 2026: a client's referral link (?ref=) fills this in */(function(){try{var q=new URLSearchParams(location.search).get("ref");if(q){localStorage.setItem("kx_ref",q.slice(0,160));}var r=localStorage.getItem("kx_ref");var el=document.getElementById("v-ref");if(r&&el&&!el.value)el.value=r;}catch(e){}})();</script>
         <div class="f"><label for="v-when">When would you like it live?</label>
           <select id="v-when"><option>As soon as possible</option><option>Within a month</option><option>In 1 to 3 months</option><option>Just exploring</option></select></div>
         <p class="err" id="v-err" role="alert"></p>
