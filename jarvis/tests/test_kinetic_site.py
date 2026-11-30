@@ -154,7 +154,18 @@ def test_new_brief_email_is_announced(s):
     other["From"] = "Shop <news@shop.test>"
     other["Subject"] = "Your order"
     other.uid = 10
-    assert "new email from Shop" in alfred_mail.announcement(s, other)
+    assert alfred_mail.announcement(s, other) == ""  # owner, 30 Nov 2026: only people who may need our services
+    lead = EmailMessage()
+    lead["From"] = "Sam Jones <sam@samsplumbing.test>"
+    lead["Subject"] = "Website"
+    lead.set_content("Hi, how much would a new website cost for my plumbing business?")
+    lead.uid = 11
+    assert "Sam Jones may need our services: Website" in alfred_mail.announcement(s, lead)
+    promo = EmailMessage()
+    promo["From"] = "Wix <no-reply@wix.test>"
+    promo["Subject"] = "Build your website today"
+    promo.uid = 12
+    assert alfred_mail.announcement(s, promo) == ""
 
 
 def test_ad_plan_for_salons_in_the_us(s):

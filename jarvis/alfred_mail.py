@@ -355,11 +355,41 @@ def announcement(settings: Settings, msg) -> str:
     import kinetic_site  # here, not at the top: kinetic_site imports this module
     if brief := kinetic_site.brief_announcement(settings, msg):  # a new brief from the Kinetic website
         return brief
+    if not wants_us(settings, msg):  # owner, 30 Nov 2026: "you dont need to read out every email only read or notify
+        return ""                    # people who needs our services"
     frm = _header(msg["From"])
     name = email.utils.parseaddr(frm)[0] or email.utils.parseaddr(frm)[1] or "someone"
     subject = _header(msg["Subject"]).rstrip(".") or "no subject"
-    return (f"{settings.user_address.capitalize()}, I have a new email from {name[:60]}: {subject[:120]}. "
+    return (f"{settings.user_address.capitalize()}, {name[:60]} may need our services: {subject[:120]}. "
             f"(It's email {msg.uid}; say if you'd like me to read it or suggest a reply.)")
+
+
+AUTOMATED = re.compile(r"no-?reply|do-?not-?reply|notifications?@|mailer-daemon|postmaster|newsletter|news@|"
+                       r"marketing@|updates?@|alerts?@|digest|info@(?:mail|email)\.|bounce", re.I)
+NEEDS_US = re.compile(r"\b(website|web ?site|web design|redesign|landing page|online shop|e-?commerce|shopify|"
+                      r"wordpress|logo|branding|quote|how much|price|pricing|cost|interested|mock-?up|"
+                      r"book(?:ing)? system|google (?:business )?profile|seo|hosting|domain|your offer|free site|"
+                      r"get started|call me|can you help|looking for someone)\b", re.I)
+
+
+def wants_us(settings: Settings, msg) -> bool:
+    """A person who may want our services: a reply from a lead we emailed, or someone asking about a website, logo,
+    shop, booking, hosting or a price. Newsletters, receipts, sign-in codes and other automated mail stay quiet."""
+    frm = email.utils.parseaddr(_header(msg["From"]))[1].lower()
+    if not frm or AUTOMATED.search(frm) or msg.get("List-Unsubscribe") or             str(msg.get("Auto-Submitted") or "no").lower() != "no":
+        return False
+    try:
+        from hq import outbox
+        if outbox.already_emailed(settings, frm):  # a lead we wrote to has replied
+            return True
+    except Exception:
+        pass
+    subject = _header(msg["Subject"])
+    try:
+        text = body_text(msg)[:3000]
+    except Exception:
+        text = ""
+    return bool(NEEDS_US.search(f"{subject}\n{text}"))
 
 
 async def watch(settings: Settings, announce) -> None:
@@ -375,7 +405,8 @@ async def watch(settings: Settings, announce) -> None:
                 for m in sorted(msgs, key=lambda x: x.uid):
                     if m.uid > last_uid:
                         last_uid = m.uid
-                        await announce(announcement(settings, m), "email")
+                        if said := announcement(settings, m):
+                            await announce(said, "email")
         except Exception as exc:  # bad password, no network: say so in the console once and keep trying
             why = problem(settings, exc) if isinstance(exc, (imaplib.IMAP4.error, OSError)) else str(exc)
             if why != last_problem:
