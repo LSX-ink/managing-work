@@ -599,3 +599,16 @@ def test_builders_top_up_email_then_dm(tmp_path, monkeypatch):
     assert [i["name"] for i in got] == ["Gilmour Glass", "A Ltd", "C Cuts"]
     agents.build_done(b, got[1]["key"], "https://kineticwebdesigns.co.uk/m/a-ltd/")
     assert b.get("ready.1") == "https://kineticwebdesigns.co.uk/m/a-ltd/"
+
+
+def test_lead_site_tally_and_report(tmp_path):
+    from hq import agents
+    from hq.brain import Brain
+    b = Brain(tmp_path / "b.db")
+    agents.lead_tally(b, "Bark", seen=5, free_replied=2, paid_skipped=3)
+    agents.lead_tally(b, "bark", seen=1, au_skipped=1)
+    agents.lead_tally(b, "Upwork", seen=2)
+    r = agents.lead_report(b)
+    assert "Bark: 6 leads seen, 2 free ones replied to, 3 paid skipped, 1 Australian skipped" in r
+    assert "Upwork: 2 leads seen" in r and "No credits" in r
+    assert agents.SKIP_COUNTRIES == {"AU"}

@@ -38,3 +38,8 @@ Kill only the browsers and servers you started, by exact PID.
 1. Deploy: `npx wrangler pages deploy . --project-name kinetic --branch main --commit-dirty=true`. Run it from kinetic-live.
 2. Load the live link and check it once.
 3. Record it: `agents.build_done(brain, key, link)`. If it was held back, use an empty link.
+
+## Lead sites (owner, 30 Nov 2026)
+- Skip Australian jobs only. South African jobs are welcome on the lead sites. Cold email still skips South Africa and Australia.
+- Free only until 14 Dec 2026 on every site: no Bark credits, no Upwork Connects, no Thumbtack fees. Build and reply only for free leads.
+- Count every lead with `agents.lead_tally(brain, site, seen=.., free_replied=.., paid_skipped=.., au_skipped=..)`. Iris sends the owner the per-site numbers on 14 Dec.

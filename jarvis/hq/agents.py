@@ -413,6 +413,12 @@ async def designer(ctx: Ctx) -> str:
         await asyncio.to_thread(top_up_builds, ctx)
     except Exception as exc:
         b.set("builds.topup_error", repr(exc)[:200])
+    from hq import outbox as _ob
+    if _ob.uk_now().strftime("%Y-%m-%d") >= FREE_ONLY_UNTIL and not b.get("leadsites.reported"):
+        b.set("leadsites.reported", True)
+        import alerts
+        await alerts.push(ctx.settings, "Iris: " + lead_report(b), "lead")
+        b.log("designer", lead_report(b), "info")
     last = b.get("bark.last") or {}
     if not last:
         return "waiting to start: Bark sign-in on Claude's Chrome tab. " + build_line(b)
@@ -504,6 +510,36 @@ def build_line(b) -> str:
     now = "; ".join(f"{w}: {i['name']}" for w, i in busy.items()) or "all 4 builders free"
     left = ", ".join(f"{v} {k}" for k, v in waits.items() if v) or "nothing"
     return f"Building: {now}. Waiting: {left}."
+
+
+# Owner, 30 Nov 2026: "On all lead sites: skip Australian jobs only, South African jobs are welcome. Free only for 2 weeks
+# across every site (no Bark credits, Upwork Connects or Thumbtack fees), then report the numbers to me."
+FREE_ONLY_UNTIL = "2026-12-14"
+SKIP_COUNTRIES = {"AU"}  # lead sites only; cold email still skips ZA and AU
+TALLY = ("seen", "free_replied", "paid_skipped", "au_skipped", "replies_back", "won")
+
+
+def lead_tally(b, site: str, **counts: int) -> None:
+    """Each lead-site run adds what it saw and did, per site (bark, upwork, fiverr, freelancer, thumbtack, ...)."""
+    t = b.get("leadsites.tally") or {}
+    row = t.setdefault(site.lower(), dict.fromkeys(TALLY, 0))
+    for k, v in counts.items():
+        if k not in TALLY:
+            raise ValueError(f"unknown tally {k!r}")
+        row[k] = row.get(k, 0) + int(v)
+    b.set("leadsites.tally", t)
+
+
+def lead_report(b) -> str:
+    """The 2-week free-only numbers, per site."""
+    t = b.get("leadsites.tally") or {}
+    if not t:
+        return "Lead sites, 2 weeks free only: no leads were recorded (were the sites signed in?)."
+    lines = [f"{site.title()}: {r['seen']} leads seen, {r['free_replied']} free ones replied to, {r['paid_skipped']} paid "
+             f"skipped, {r['au_skipped']} Australian skipped, {r['replies_back']} replied back, {r['won']} won"
+             for site, r in sorted(t.items())]
+    return ("Lead sites, 2 weeks free only (30 Nov to 14 Dec):\n" + "\n".join(lines)
+            + "\nNo credits, Connects or fees were spent. Say whether to start spending on any site.")
 
 
 def bark_report(b, replied: int, care: int, skipped: int, note: str = "") -> None:
