@@ -55,7 +55,7 @@ def test_vera_holds_back_bad_emails():
     good = ("Hi there,\n\nYour site doesn't work well on phones. So I made you this: a free example of a new home page. "
             f"You can open it on your phone here: {link}\n\nSee your design before you pay anything.\n\nWebsites start "
             "from £395, and you pay half when we start building and half once everything's complete.\n\nThanks,\n"
-            "Alfred, Kinetic Web Designs\n\nIf you'd rather not hear from me, just reply 'no thanks' and I won't contact "
+            "Alfred, Kinetic Web Designs\n\nDon't want emails from us? Reply STOP. I won't contact "
             "you again.")
     assert outbox.rule_check("I made this for X", good, link, True) == []
     bad = good.replace("See your design before you pay anything.", "Pay monthly with Klarna. [Your name]")
@@ -327,8 +327,7 @@ def test_free_offer_only_for_weak_websites_and_needs_its_lines():
     good = {**weak, "audit": {"grade": "good", "problems": []}}
     assert not outbox.weak_site(good)
     assert not outbox.weak_site({"name": "No Site"})
-    body = ("Hi,\n\nfree, portfolio, first 100 businesses.\n\nAlfred\n\nIf you'd rather not hear from me, just reply "
-            "'no thanks'.")
+    body = "Hi,\n\nfree, portfolio, first 100 businesses.\n\nAlfred\n\nDon't want emails from us? Reply STOP."
     assert outbox.rule_check("A free new website for Ace", body, "", True, free=True) == []
     assert "the portfolio condition" in outbox.rule_check("s", body.replace("portfolio", "x"), "", True, free=True)
     assert outbox.YES_WORDS.search("Yes please!") and not outbox.YES_WORDS.search("No thanks, yes we have one")
