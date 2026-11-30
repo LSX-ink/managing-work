@@ -668,7 +668,10 @@ FOLLOW_US = "You can see more of our work, and follow us, on Instagram: https://
 CHANGES_OFFER = ("Already have a website you're happy with? We can look after it instead: monthly changes to the "
                  "wording and design, and adding new pictures, all done professionally. It's £20 a month if your "
                  "website is a single page, £25 for up to 5 pages and £30 for more than 5 pages. Just email us the "
-                 "changes you want and we'll make them within 2 hours.")
+                 "changes you want and we'll make them within 2 hours. We'll send you a preview first, and the "
+                 "changes only go live once you're happy with them.")
+# owner, 30 Nov 2026: "the preview will be sent to you so you can confirm you're happy with the changes; once you've
+# agreed, the changes go live"
 # owner, 30 Nov 2026: "Add that to our daily emails: within 2 hours"
 # owner, 16 Nov 2026: single page £20, up to 5 pages £25, more than 5 pages £30
 
@@ -781,9 +784,9 @@ async def ai_check(ctx, p: dict, subject: str, body: str) -> tuple[bool, str]:
               "it is addressed to the right business; every claim about their website is plausible from the facts; "
               "it is polite, professional, honest and specific; British English; no made-up facts, prices or "
               "promises beyond: websites from £395 (or the local equivalent), half when we start building and half "
-              "once complete (a Shopify store redesign is from £595 or the local equivalent), a free home page mock-up we really made for them (its link is in the facts as free_mockup_we_made), 'see your design before you pay anything', anything about their current website taken from site_check (our automated check of it, which is real), the offer to look after a website they already have (monthly changes to the wording, design and pictures for £20 a month for a single page, £25 for up to 5 pages, £30 for more than 5 pages: our real hosting-and-care plans, owner 15-16 Nov 2026), the free website offer (owner, 24 Nov 2026, real: we rebuild the website of a business that has a weak one for free, in return for permission to show the finished site in our portfolio, open to the first 100 businesses who say yes; when the facts say free_offer is true, the email offers this instead of a mock-up and prices, and needs no mock-up link), the care plan line 'business websites starting at £25 a month' (our real plan for a website of up to 5 pages), that we make the changes a business asks for within 2 hours of them emailing us (owner, 30 Nov 2026, real), an invitation to follow "
+              "once complete (a Shopify store redesign is from £595 or the local equivalent), a free home page mock-up we really made for them (its link is in the facts as free_mockup_we_made), 'see your design before you pay anything', anything about their current website taken from site_check (our automated check of it, which is real), the offer to look after a website they already have (monthly changes to the wording, design and pictures for £20 a month for a single page, £25 for up to 5 pages, £30 for more than 5 pages: our real hosting-and-care plans, owner 15-16 Nov 2026), the free website offer (owner, 24 Nov 2026, real: we rebuild the website of a business that has a weak one for free, in return for permission to show the finished site in our portfolio, open to the first 100 businesses who say yes; when the facts say free_offer is true, the email offers this instead of a mock-up and the website price, and needs no mock-up link; it still includes the care plan line 'business websites starting at £25 a month', which is expected and fine), the care plan line 'business websites starting at £25 a month' (our real plan for a website of up to 5 pages), that we make the changes a business asks for within 2 hours of them emailing us, send them a preview first, and only put the changes live once they're happy (owner, 30 Nov 2026, real), an invitation to follow "
               "Kinetic Web Designs on Instagram (instagram.com/kineticwebdesigns, our real account); it is signed by "
-              "Alfred; it has an opt-out line. Our own phone number and website in the signature are real (8 Nov 2026: "
+              "Alfred; it has an opt-out line. (30 Nov 2026: everything in the list above is ALLOWED, not required: never hold an email because one of those things is missing. What is required is only the right business, honest claims, signed by Alfred and an opt-out line.) Our own phone number and website in the signature are real (8 Nov 2026: "
               "follow-ups were held for them); our own postal address in the signature is real and allowed (US and Canadian law require one, so emails to the US and Canada carry it; 17 Nov 2026: one was wrongly held for it), and 'from about £395' or its local equivalent is fine. A price in the business's own currency (e.g. $499 or €459) is the "
               "local equivalent of £395 and is fine. For a follow-up, the date of our first email is in the facts "
               "(first_email_sent) and is real, and when made_them_an_updated_mockup is true the new design and its link are real. Reply with ONLY JSON: {\"approve\": true|false, \"reason\": \"...\"}.\n\n"
@@ -964,7 +967,8 @@ def free_offer_email(settings, p: dict, contact: str = "") -> tuple[str, str]:
             # after theirs and they just email what they need
             "We know you already have a website, and I'm sure there are changes you'd like to make. Often the "
             "developer who built a site moves on once it's live, so let us take care of yours: whatever changes you "
-            "want, just email us and we'll make them for you within 2 hours.\n\n"
+            "want, just email us and we'll make them for you within 2 hours. We'll send you a preview first, and "
+            "the changes only go live once you're happy with them.\n\n"
             "We're Kinetic Web Designs, and we'd like to rebuild it for you for free. All we ask in return is permission "
             "to show the finished site in our portfolio. This is open to the first 100 businesses who say yes.\n\n"
             "We wouldn't want to build your website and then leave you to it. If you'd like us to make small changes so "
@@ -989,7 +993,8 @@ def free_offer_follow_up(settings, row: dict) -> tuple[str, str] | None:
             "permission to show the finished site in our portfolio, and it's open to the first 100 businesses who say "
             "yes.\n\n"
             "Whatever you decide, we're happy to look after your website for you: anything you need changed, just "
-            "email us and we'll make the changes within 2 hours.\n\n"
+            "email us and we'll make the changes within 2 hours. We'll send you a preview first, and they only go "
+            "live once you're happy.\n\n"
             "If you're interested, just reply \"yes\". You can see our work at kineticwebdesigns.co.uk and on Instagram "
             f"@kineticwebdesigns.\n\n{tail}")
     return possessive(f"Re: A free new website for {name}", name), possessive(body, name)
