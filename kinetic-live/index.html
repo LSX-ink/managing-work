@@ -2458,7 +2458,7 @@ dialog.legal .legal-x { position: absolute; top: 0; right: 0; }
   function clipLoad(name) {
     if (clipWant[name]) return; clipWant[name] = 1;
     // Live site: frames are plain webp files (clips/<name>/000.webp), so nothing looks like packed script.
-    if (window.KX_FRAMES) { CLIPS[name] = Array.from({ length: window.KX_FRAMES }, (_, i) => { const im = new Image(); im.src = `clips/${name}/${String(i).padStart(3, "0")}.webp`; return im; });
+    if (window.KX_FRAMES) { CLIPS[name] = Array.from({ length: window.KX_FRAMES }, (_, i) => { const im = new Image(); im.src = `https://kinetic-clips.alfredw-lsx.workers.dev/clips/${name}/${String(i).padStart(3, "0")}.webp`; return im; });
       CLIPS[name][0].decode().then(() => { CLIPS[name].ready = 1; document.querySelectorAll(`.gclip[data-clip="${name}"]`).forEach(c => c._i = -1); pxKick(); }).catch(() => {}); return; }
     const sc = document.createElement("script"); sc.src = "clips/" + name + ".js"; sc.async = true;
     sc.onload = () => { const fr = CLIPS[name]; if (!fr) return; CLIPS[name] = fr.map(u => { const im = new Image(); im.src = u; return im; });
@@ -3996,7 +3996,7 @@ html.kw-fx .kE-pay{display:grid;gap:8px;border-top:1px solid color-mix(in srgb,v
   const load = name => {
     if (want[name]) return; want[name] = 1;
     const done = () => { FILMS[name].ready = 1; tick(); };
-    if (window.KX_FRAMES) { FILMS[name] = Array.from({ length: window.KX_FRAMES }, (_, i) => { const im = new Image(); im.src = `clips/${name}/${String(i).padStart(3, "0")}.webp`; return im; });
+    if (window.KX_FRAMES) { FILMS[name] = Array.from({ length: window.KX_FRAMES }, (_, i) => { const im = new Image(); im.src = `https://kinetic-clips.alfredw-lsx.workers.dev/clips/${name}/${String(i).padStart(3, "0")}.webp`; return im; });
       FILMS[name][0].decode().then(done).catch(() => {}); return; }
     const sc = document.createElement("script"); sc.src = "clips/" + name + ".js"; sc.async = true;
     sc.onload = () => { const fr = FILMS[name]; if (!fr) return; FILMS[name] = fr.map(u => { const im = new Image(); im.src = u; return im; }); FILMS[name][0].decode().catch(() => {}).then(done); };
