@@ -245,6 +245,19 @@ async def dm_sent(body: dict):
     return {"ok": True, "note": note}
 
 
+def port_taken(port: int = PORT) -> bool:
+    """Another HQ already answers on this port (30 Nov 2026: HQ now starts at boot and at log-on, so the second one
+    must step aside before its agents start, or Vera could send twice)."""
+    import socket
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.settimeout(1)
+        return sock.connect_ex(("127.0.0.1", port)) == 0
+
+
 if __name__ == "__main__":
+    import sys
+    if port_taken():
+        print(f"LSX HQ is already running on port {PORT}; this copy stops.", flush=True)
+        sys.exit(0)
     import uvicorn
     uvicorn.run(app, host="127.0.0.1", port=PORT, log_level="warning")

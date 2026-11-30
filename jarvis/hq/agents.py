@@ -130,6 +130,12 @@ def ask_claude_cli(prompt: str) -> str:
 async def guardian(ctx: Ctx) -> str:
     """Checks every part of the machine is up and says when something changes."""
     s, b, http = ctx.settings, ctx.brain, ctx.http
+    try:  # Vera's cloud backup: the PC is alive, and what the cloud sent while it was off gets recorded
+        from hq import cloud_backup
+        await cloud_backup.heartbeat(ctx)
+        await cloud_backup.sync(ctx)
+    except Exception as exc:
+        b.set("cloud.last_error", repr(exc)[:200])
 
     async def up(url: str) -> bool:
         try:
@@ -468,9 +474,22 @@ async def warden(ctx: Ctx) -> str:
         if "REPLIED" in note:  # owner, 13 Nov 2026: "Alert me on replies" - every email reply reaches the phone
             import alerts
             await alerts.push(s, f"Email reply: {note}", "lead")
+    from hq import cloud_backup
+    try:  # what the cloud sent while the PC was away is counted before anything else goes
+        await cloud_backup.sync(ctx)
+        await cloud_backup.heartbeat(ctx)
+    except Exception as exc:
+        b.set("cloud.last_error", repr(exc)[:200])
     now = outbox.uk_now()
     catch_up = b.get(f"warden.catchup.{now.date().isoformat()}") and now.hour < 21  # owner, 3 Nov 2026: credit ran
     if not outbox.in_hours(now) and not catch_up:  # out mid-day, "carry on": finish the day's limit this evening
+        if 17 <= now.hour < 21:  # the evening: tomorrow's emails are checked and put in the cloud reserve
+            try:
+                ready = await cloud_backup.build_reserve(ctx)
+                if ready:
+                    return f"outside sending hours; {ready} for tomorrow"
+            except Exception as exc:
+                b.set("cloud.last_error", repr(exc)[:200])
         return "outside sending hours (9:00 to 17:30)"
     # owner, 29 Oct 2026: follow-ups had filled the whole day's limit, so no new business got a first email. New first
     # emails and follow-ups now each have their own daily limit, and the two take turns.
@@ -485,6 +504,7 @@ async def warden(ctx: Ctx) -> str:
     await _daily_send_watch(ctx, now, sum(sent.values()))  # any email today counts
     if weekday_backup(b, now, sent):  # owner, 30 Nov 2026: "we can't go so long without" emails
         caps["follow-up"] = int(b.get("settings.followups_per_day") or 15)
+    b.set(f"warden.caps.{now.date().isoformat()}", caps)  # the cloud backup keeps to the same limits
     if all(sent[k] >= caps[k] for k in caps):
         return f"today's limits reached ({caps['first email']} new emails, {caps['follow-up']} follow-ups)"
     total, done_n = sum(caps.values()), sum(min(sent[k], caps[k]) for k in caps)
@@ -495,11 +515,23 @@ async def warden(ctx: Ctx) -> str:
         open_ = [k for k in caps if outbox.sent_today_of(ctx, k) < caps[k]]
         if not open_:
             break
-        said = await _send_one(ctx, open_)
+        said = None
+        try:  # the emails already checked and waiting in the cloud reserve go first
+            said = await cloud_backup.send_from_reserve(ctx, open_)
+        except Exception as exc:
+            b.set("cloud.last_error", repr(exc)[:200])
+        said = said or await _send_one(ctx, open_)
         if not said.startswith("sent"):
             b.set(f"warden.why_none.{now.date().isoformat()}", said)
-            return "; ".join(done + [said])
+            done.append(said)
+            break
         done.append(said)
+    try:
+        ready = await cloud_backup.build_reserve(ctx)
+        if ready:
+            done.append(ready)
+    except Exception as exc:
+        b.set("cloud.last_error", repr(exc)[:200])
     return "; ".join(done)
 
 
@@ -530,7 +562,7 @@ async def _daily_send_watch(ctx: Ctx, now, sent_today: int) -> bool:
             b.log("warden", "no emails sent yet today, so I asked Hawk for fresh leads", "warn")
         except Exception:
             pass
-    for hour in (12, 15):
+    for hour in (11, 15):  # owner, 30 Nov 2026: "an 11am alert to my phone if no emails have gone out"
         if now.hour >= hour and not b.get(f"warden.alerted.{day}.{hour}"):
             b.set(f"warden.alerted.{day}.{hour}", True)
             why = b.get(f"warden.why_none.{day}") or "nothing passed the checks"
@@ -782,6 +814,9 @@ async def _vet_and_send(ctx: Ctx, p: dict | None, name: str, to: str, subject: s
     if await asyncio.to_thread(outbox.emailed_recently, ctx.settings, to):
         b.log("warden", f"held back the email to {name}: {to} already had an email from us in the last 2 days", "info")
         return f"held back {name}"
+    from hq import cloud_backup
+    if cloud_backup.enabled(b) and await cloud_backup.in_reserve(ctx, to):  # only its claim may send it: never twice
+        return f"held back {name} (already checked and waiting in the cloud reserve)"
     problems = outbox.rule_check(subject, body, link, first, free)
     if problems:
         if p:
@@ -801,6 +836,15 @@ async def _vet_and_send(ctx: Ctx, p: dict | None, name: str, to: str, subject: s
             b.set(f"skip.{p['id']}", "editor said no: " + why)
         b.log("warden", f"held back the email to {name}. Editor's note: {why}", "warn")
         return f"held back {name}"
+    reserve = cloud_backup.RESERVE.get()
+    if reserve:  # checked for the cloud reserve: it waits there, and the PC or the cloud sends it (once) on the day
+        item = cloud_backup.make_item(ctx, reserve["day"], reserve["kind"], name, to, subject, body,
+                                      {**(p or {}), **({"free_offer": True} if free else {})})
+        b.set(f"cloud.item.{item['id']}", item)
+        await cloud_backup.upload(ctx, item)
+        b.log("warden", f"checked the {reserve['kind']} to {name} and put it in the cloud reserve for {reserve['day']}",
+              "info")
+        return f"sent to the reserve: {name}"
     await asyncio.to_thread(outbox.send, ctx.settings, to, subject, body)
     await asyncio.to_thread(outbox.record_sent, ctx.settings, p, name, to, first)
     kind = "first email" if first else "follow-up"

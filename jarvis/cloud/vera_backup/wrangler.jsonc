@@ -1,0 +1,10 @@
+// Vera's cloud backup (owner, 30 Nov 2026). Deploy from this folder with: npx wrangler deploy
+{
+  "name": "vera-backup",
+  "main": "worker.js",
+  "compatibility_date": "2026-11-01",
+  "triggers": { "crons": ["*/15 * * * *"] },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "vera-backup", "database_id": "11d6629b-3a2b-4465-a7c8-5b684278843b" }
+  ]
+}

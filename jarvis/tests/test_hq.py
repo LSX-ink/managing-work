@@ -388,3 +388,97 @@ def test_weekday_backup_sends_follow_ups_when_no_new_email_by_noon(tmp_path):
     assert not agents.weekday_backup(b, monday, {"first email": 2})  # new emails went: rules as normal
     assert not agents.weekday_backup(b, monday.replace(hour=11), {"first email": 0})
     assert not agents.weekday_backup(b, datetime(2026, 11, 29, 13, 0), {"first email": 0})  # Sunday
+
+
+class FakeCloud:
+    """An in-memory stand-in for the vera-backup Worker's API."""
+    def __init__(self):
+        self.items, self.beats = {}, []
+
+    async def call(self, ctx, path, body=None, method="POST"):
+        body = body or {}
+        if path == "/heartbeat":
+            self.beats.append(body)
+            return {"ok": True}
+        if path == "/reserve":
+            for it in body["items"]:
+                self.items.setdefault(it["id"], {**it, "to_addr": it["to"], "state": "ready", "sent_by": None,
+                                                 "recorded": 0})
+            return {"added": len(body["items"])}
+        if path == "/waiting":
+            return {"items": [i for i in self.items.values() if i["state"] in ("ready", "claimed")]}
+        if path == "/claim":
+            it = self.items[body["id"]]
+            ok = it["state"] == "ready"
+            if ok:
+                it["state"], it["claimed_by"] = "claimed", "pc"
+            return {"ok": ok}
+        if path == "/done":
+            it = self.items[body["id"]]
+            it["state"] = "sent" if body["ok"] else "ready"
+            it["sent_by"] = "pc" if body["ok"] else None
+            return {"ok": True}
+        if path == "/cloud-sent":
+            return {"items": [i for i in self.items.values() if i["sent_by"] == "cloud" and not i["recorded"]]}
+        if path == "/recorded":
+            for i in body["ids"]:
+                self.items[i]["recorded"] = 1
+            return {"ok": True}
+        if path == "/cancel":
+            self.items[body["id"]]["state"] = "cancelled"
+            return {"cancelled": 1}
+        raise AssertionError(path)
+
+
+def test_cloud_backup_reserve_claim_and_no_double_sends(tmp_path, monkeypatch):
+    """Owner, 30 Nov 2026: Vera's cloud backup. Checked emails wait in the cloud; whoever claims one sends it, once."""
+    import asyncio
+    from types import SimpleNamespace
+    from hq import agents, cloud_backup, outbox
+    cloud = FakeCloud()
+    monkeypatch.setattr(cloud_backup, "call", cloud.call)
+    cloud_backup._waiting.update(at=0.0, items=[])
+    sent = []
+    monkeypatch.setattr(outbox, "send", lambda s, to, subject, body: sent.append(to))
+    monkeypatch.setattr(outbox, "record_sent", lambda *a, **k: None)
+    monkeypatch.setattr(outbox, "emailed_recently", lambda s, to: False)
+    monkeypatch.setattr(outbox, "rule_check", lambda *a, **k: [])
+
+    async def passes(ctx, facts, subject, body):
+        return True, ""
+    monkeypatch.setattr(outbox, "ai_check", passes)
+    b = Brain(tmp_path / "brain.db")
+    ctx = agents.Ctx(SimpleNamespace(alfred_email_address="alfred@example.com", memory_dir=str(tmp_path)), b, None)
+    today = outbox.uk_now().date().isoformat()
+
+    async def go():
+        # checked for the reserve: uploaded, not sent
+        mark = cloud_backup.RESERVE.set({"day": today, "kind": "first email"})
+        said = await agents._vet_and_send(ctx, {"id": 1, "name": "Ace"}, "Ace", "ace@ace.com", "Hi", "Body", "",
+                                          first=True, free=True)
+        cloud_backup.RESERVE.reset(mark)
+        assert said.startswith("sent") and sent == [] and len(cloud.items) == 1
+        # the same address can't be emailed another way while it waits up there
+        held = await agents._vet_and_send(ctx, {"id": 1, "name": "Ace"}, "Ace", "ace@ace.com", "Hi", "Body", "",
+                                          first=True)
+        assert held.startswith("held back") and sent == []
+        # the PC sends it from the reserve: claimed first, then sent, once
+        said = await cloud_backup.send_from_reserve(ctx, ["first email"])
+        assert said == "sent the first email to Ace" and sent == ["ace@ace.com"]
+        assert list(cloud.items.values())[0]["state"] == "sent"
+        assert await cloud_backup.send_from_reserve(ctx, ["first email"]) is None and sent == ["ace@ace.com"]
+        # one the cloud sent while the PC was off is recorded when it's back, and counted today
+        cloud.items["x"] = {"id": "x", "day": today, "kind": "first email", "to_addr": "bob@bob.com", "lead": "Bob",
+                            "subject": "Hi Bob", "body": "B", "lead_json": "{}", "state": "sent", "sent_by": "cloud",
+                            "sent_day": today, "sent_at": 1795999999000, "recorded": 0}
+        notes = await cloud_backup.sync(ctx)
+        assert len(notes) == 1 and cloud.items["x"]["recorded"] == 1 and outbox.sent_today_of(ctx, "first email") == 2
+        assert await cloud_backup.sync(ctx) == []  # recorded once only
+    asyncio.run(go())
+
+
+def test_cloud_backup_sending_days():
+    from hq import cloud_backup
+    friday = datetime(2026, 12, 4, 10, 0)
+    assert cloud_backup.sending_days(friday) == [("2026-12-04", "first email"), ("2026-12-05", "follow-up")]
+    assert cloud_backup.sending_days(friday.replace(hour=18)) == [("2026-12-05", "follow-up")]
