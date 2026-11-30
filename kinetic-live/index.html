@@ -1422,6 +1422,7 @@ dialog.legal .legal-x { position: absolute; top: 0; right: 0; }
         <a class="btn" href="#vision" id="q-cta">Add to my brief</a>
         <a class="btn ghost" href="#" id="q-pay" hidden>Pay the deposit by card</a>
         <a class="btn ghost" href="#" id="q-pay-full" hidden>Pay in full by card</a>
+        <p class="muted" id="q-pay-code" hidden>Paying by card? Enter the code <b>REBUILD20</b> on the payment page for your 20% off.</p>
       </aside>
     </div>
   </div>
@@ -3130,6 +3131,7 @@ dialog.legal .legal-x { position: absolute; top: 0; right: 0; }
     if (p.monthly) {  // site maintenance: a monthly price, any add-ons are one-off
       if ($("#q-pay")) $("#q-pay").hidden = true;
       if ($("#q-pay-full")) $("#q-pay-full").hidden = true;
+      if ($("#q-pay-code")) $("#q-pay-code").hidden = true;
       const extra = [];
       ADDONS.forEach(a => { const q = state.addons[a.id]; if (q) extra.push([a.name + (a.per ? ` × ${q}` : ""), a.price * (a.per ? q : 1)]); });
       const once = extra.reduce((t, [, v]) => t + v, 0);
@@ -3150,6 +3152,7 @@ dialog.legal .legal-x { position: absolute; top: 0; right: 0; }
       if (pay) { pay.hidden = !dep; if (dep) { pay.href = "/api/client/pay?item=" + dep.id; pay.textContent = "Pay the deposit by card (" + money(dep.amount / 100) + ")"; } } }
     { const full = $("#q-pay-full"), it = (window.KX_PAY || []).find(i => i.id === p.id + "_full");
       if (full) { full.hidden = !it; if (it) { full.href = "/api/client/pay?item=" + it.id; full.textContent = "Pay in full by card (" + money(it.amount / 100) + ")"; } } }
+    { const code = $("#q-pay-code"); if (code) code.hidden = !(existingOff(p) && ($("#q-pay") && !$("#q-pay").hidden)); }  // 20% rebuild = Stripe code
     const lines = [[p.name, p.price]];
     if (discountFor(p)) lines.push([discountName(p), -discountFor(p)]);
     ADDONS.forEach(a => { const q = state.addons[a.id]; if (q) lines.push([a.name + (a.per ? ` × ${q}` : ""), a.price * (a.per ? q : 1)]); });
