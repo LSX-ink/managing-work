@@ -283,9 +283,11 @@ def test_clock_reminders_and_listing_and_cancelling_are_instant(tmp_path):
     assert said.startswith("I'll remind you ") and said.endswith(" at 19:00: call Mum.")
     said = instant_answer("remind me tomorrow at 8:30am about the bins", en)
     tomorrow = (dt.date.today() + dt.timedelta(days=1)).isoformat()
-    assert said == "I'll remind you tomorrow at 08:30: the bins."
+    small_hours = dt.datetime.now().hour < 5  # then "tomorrow at 8:30" is the coming morning (30 Nov 2026)
+    morning = dt.date.today().isoformat() if small_hours else tomorrow
+    assert said == f"I'll remind you {'today' if small_hours else 'tomorrow'} at 08:30: the bins."
     assert instant_answer("remind me at 21:15 tomorrow to take my tablets", en).endswith("tomorrow at 21:15: take my tablets.")
-    assert {r["at"] for r in reminders.load(en) if r["text"] != "call Mum"} == {f"{tomorrow} 08:30", f"{tomorrow} 21:15"}
+    assert {r["at"] for r in reminders.load(en) if r["text"] != "call Mum"} == {f"{morning} 08:30", f"{tomorrow} 21:15"}
     assert instant_answer("remind me at 13 pm to eat", en) == "That isn't a time I recognise."
     assert instant_answer("remind me at 9 to call the bank", en) is None  # am or pm? Claude asks
     listed = instant_answer("What reminders do I have, Alfred?", en)
@@ -1337,3 +1339,15 @@ def test_how_long_until_my_alarm_and_skipping_tomorrows_alarm(tmp_path):
     assert _alarm_more("I don't need an alarm tomorrow", en, night) == "No alarm tomorrow, enjoy the lie-in."
     assert len(reminders.load(en)) == 2
     assert instant_answer("how long until my alarm?", en) is not None
+
+
+def test_tomorrow_in_the_small_hours_means_the_coming_morning(tmp_path):
+    import datetime as dt
+    from brain import _alarm_answer, small_hours_morning
+    en = Settings(speech_lang="en-GB", memory_dir=str(tmp_path))
+    late = dt.datetime(2026, 11, 30, 0, 42)  # Monday, just after midnight
+    assert small_hours_morning(late, late.replace(hour=7, minute=0))
+    assert not small_hours_morning(late, late.replace(hour=19, minute=0))
+    assert not small_hours_morning(dt.datetime(2026, 11, 29, 22, 0), dt.datetime(2026, 11, 29, 23, 0))
+    said = _alarm_answer("set an alarm for 7 am tomorrow", en, late)
+    assert "Monday" in said or "today" in said, said
