@@ -300,3 +300,14 @@ def test_full_control_actions_in_the_tool():
     for action in ("status", "pause", "resume", "activity", "settings"):
         assert action in props["action"]["enum"]
     assert "free_offer" in props["setting"]["enum"]
+
+
+def test_spoken_bot_commands_never_hit_the_media_keys(monkeypatch):
+    monkeypatch.setattr(bots, "bot_first_names", lambda: ["vera", "reel", "hawk"])
+    assert bots.spoken_bot_command("pause Reel") == ("pause", "reel")
+    assert bots.spoken_bot_command("start Vera again") == ("resume", "vera")
+    assert bots.spoken_bot_command("pause all bots") == ("pause", "all")
+    assert bots.spoken_bot_command("run Hawk") == ("run", "hawk")
+    assert bots.spoken_bot_command("pause") is None  # the music
+    assert bots.spoken_bot_command("pause the music") is None
+    assert bots.spoken_bot_command("stop Netflix") is None

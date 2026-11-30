@@ -18,6 +18,7 @@ Running a bot:
 import asyncio
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -490,6 +491,52 @@ async def hq_control(action: str, args: dict, http) -> str:
     value = settings_value(setting, args.get("value"))
     await _hq("POST", "/api/settings", http, json={setting: value})
     return f"HQ setting {setting} is now {value}."
+
+
+def bot_first_names() -> list[str]:
+    return [b["name"].split(" (")[0].lower() for b in hq_bots()]
+
+
+_SPOKEN_BOT = re.compile(r"^(?:(?:alfred|alfie|jarvis|please|can you|could you)[,]?\s+)*"
+                         r"(?P<verb>pause|unpause|resume|stop|start|restart|wake up|run|turn on|turn off)\s+"
+                         r"(?:the\s+)?(?P<who>[a-z]+(?:\s+(?:the\s+)?bots?)?|all(?:\s+(?:the|my))?\s+bots|"
+                         r"every\s+bot|all\s+of\s+them)(?:\s+(?:again|now|please|for me))*[.!]?$", re.I)
+
+
+def spoken_bot_command(said: str) -> tuple[str, str] | None:
+    """'pause Reel' -> ('pause', 'reel'); 'start Vera again' -> ('resume', 'vera'); 'pause all bots' -> ('pause',
+    'all'). Only for the user's own bot names, so 'pause' alone (the music) never lands here (30 Nov 2026: 'pause
+    Reel' pressed the PC's media key instead)."""
+    m = _SPOKEN_BOT.match((said or "").strip())
+    if not m:
+        return None
+    who = re.sub(r"\s+(?:the\s+)?bots?$", "", m.group("who").lower()).strip()
+    if who.startswith(("all", "every")):
+        who = "all"
+    elif who not in bot_first_names():
+        return None
+    verb = m.group("verb").lower()
+    if verb in ("pause", "stop", "turn off"):
+        return "pause", who
+    if verb == "run":
+        return "run", who
+    return "resume", who
+
+
+async def instant(said: str, http=None) -> str | None:
+    """Run a spoken bot command at once (see spoken_bot_command), or None."""
+    found = spoken_bot_command(said)
+    if not found:
+        return None
+    action, who = found
+    try:
+        if action == "run":
+            if who == "all":
+                return "\n".join(f"{b['name']}: " + await run_hq(b["key"], http) for b in hq_named("all"))
+            return f"{find(who)['name']}: " + await run_hq(find(who)["key"], http)
+        return await hq_control(action, {"bot": who}, http)
+    except ValueError as exc:
+        return str(exc)
 
 
 async def run_bot(name: str, settings: Settings, http) -> str | screen.Shown:

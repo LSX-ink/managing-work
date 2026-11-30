@@ -26,6 +26,7 @@ import dates
 import dates_saved
 import fun
 import omniroute
+import bots
 import quickpc
 import reminders
 import shopping
@@ -3722,6 +3723,10 @@ class Brain:
         if (quick := instant_answer(user_text, self.settings)) is not None:
             self.messages += [{"role": "user", "content": user_text}, {"role": "assistant", "content": quick}]
             await speak(quick)
+            return
+        if (done := await bots.instant(tidy_request(user_text), self.http)) is not None:  # "pause Reel", "start Vera"
+            self.messages += [{"role": "user", "content": user_text}, {"role": "assistant", "content": done}]
+            await speak(done)
             return
         if (done := await quickpc.handle(user_text, self.settings)) is not None:  # "scroll down", "next tab": at once
             await speak(done)
