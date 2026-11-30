@@ -219,6 +219,15 @@ async function api(request, env) {
       const counts = (await env.DB.prepare("SELECT state, COUNT(*) AS n FROM queue GROUP BY state").all()).results || [];
       return json({ uk: t, heartbeat_age_min: beat.at ? Math.round((now - beat.at) / 60000) : null, sent_today: await sentToday(env, t.date), counts });
     }
+    case "/test-send": {  // a test email to Alfred's own inbox, to prove Gmail works from Cloudflare
+      try {
+        await smtpSend(env, { from: body.from, to: body.from, subject: "Vera's cloud backup: test email",
+          body: "This test came from the Cloudflare backup. If you can read it, the backup can send from this Gmail." });
+        return json({ ok: true });
+      } catch (err) {
+        return json({ ok: false, error: String(err).slice(0, 300) });
+      }
+    }
     case "/tidy": {  // old finished rows go after a fortnight
       await env.DB.prepare("DELETE FROM queue WHERE state IN ('sent', 'cancelled') AND recorded = 1 AND created_at < ?").bind(now - 14 * 86400000).run();
       return json({ ok: true });
