@@ -1,0 +1,85 @@
+# 3D ideas already used (never repeat; add yours with the date)
+
+## From 13 Nov (BRIEF7)
+- staircase with dance footprints
+- copper wire logo
+- sticky-note wall
+- shoreline day cycle
+- blossom tree
+- lacquer wordmark
+- glass cloche with seedling
+- sliced ampersand
+- paper shopping bag
+- theatre ghost light with flying flats
+- library card catalogue
+- Calder mobile
+- origami book-page birds
+- cracking porcelain egg
+- seed-bead arch
+- fluted column drums
+- backlit wine-bottle wall
+- Grillworks wheel over embers
+- origami menu-flower canopy
+- pineapple in sand with palm shadows
+- wrapper folding into a cone with falafel
+- camel-thorn logs on embers
+- oak barrel building stave by stave
+- porcelain reef with barnacles
+- sourdough ball morphing into pizza
+- gable front with doors opening
+- pool-deck architect's diorama
+- exploding wheel with service callouts
+- pastel lane walk
+- hair ribbons straight to curl
+- 20-segment EMS ring
+- clock tower
+
+## From 14-16 Nov (BRIEF9/10)
+- black van in rain
+- RO filter rig
+- halo ring on a pipe
+- rocket over a skyline
+- 3D pin map
+- cutaway wall with duct, copper and Romex
+- Polaroids under a lamp
+- liveried van driving in
+- exploded gas hot water unit
+- exploded tankless water heater
+- mini digger trenching
+- termite bait station
+- dragonfly
+- sink cabinet scanned by a reticle
+- turned pine peach
+- Story Bridge truss
+- termite monitoring station
+- termite timber beam
+- thermal imager
+- thermal strata block
+- van shelf of cable reels
+- EV charger on brick
+- split-system air spiral
+- geological core sample of a lot
+- 24-hour dial over a layered steel mountain ridge
+- first-person sewer camera cutting roots
+- tear-off desk calendar
+- cast-iron pipe relined by an inverting liner
+- selector knob clicking between trades
+- hail test square with chalk rings
+- Arizona state slab re-roofing tile, shingle and foam
+- standing-seam metal leaf logo
+- spray-foam flat roof under the sun
+- lion logo made of barrel tiles
+- cast-iron radiator heating up
+- radiant-floor slab with PEX loop
+- Art Deco gateway with fountain jets
+- shopfront door with panic bar
+- pegboard of key blanks spelling a year
+- car door lockout with air wedge
+- chequered marble floor tiles flipping to reveal a photo; three-panel LED canopy unfolding; tint bowl with swirling colour and brush
+- sled on a turf lane with plyo boxes; bouldering wall with holds bolting on + circuit picker
+- moonlit brass-peak badge diorama; banana leaf unrolling; logo shrimp deshelling plate by plate; steel silver-fern koru unfurling; stone idol mini-golf hole
+- basalt hot-stone cairn with candle; Thai jasmine garland; daisy of nail-tip petals + shade picker; calligraphy pen cutting a hair lock; checker floor + styling chair assembling
+- Every lead has an ig/ folder with its 12 latest posts and posts.json. Their Instagram is active, so use their best recent posts and link their Instagram.
+- British English, £ prices only where their own site or menu shows them.
+- Booking/order buttons go to their real booking link where research shows one (Fresha, Treatwell, Phorest, OpenTable, ResDiary, their own site), otherwise to their Instagram or Google Maps.
+- Restaurants: never default to a 3D plate or a generic dish. Tie the idea to something only that place has.
