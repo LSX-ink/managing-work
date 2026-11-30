@@ -91,3 +91,4 @@ h3.sub{font-size:15px;margin:22px 0 8px}
 .refrow input{flex:1 1 220px;min-width:0}
 .refrow .btn{width:auto;flex:0 0 auto}
 #site-health{margin-top:6px}
+.req .tag.ok{background:#1f9d55;color:#fff}

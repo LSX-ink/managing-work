@@ -3,7 +3,8 @@
 //   start: we're working on it. preview: the client gets the link and approves it in their account. live: done.
 // (owner, 30 Nov 2026: changes within 2 hours, a preview first, live once the client is happy)
 import { handle, json, err, readJson } from "../../_lib/util.js";
-import { toClient } from "../../_lib/changes.js";
+import { toClient, toClientPreview } from "../../_lib/changes.js";
+import { randomBytes, b64url } from "../../_lib/util.js";
 
 export const onRequestGet = handle(async ({ env }) => {
   const r = await env.DB.prepare(
@@ -28,15 +29,10 @@ export const onRequestPost = handle(async ({ request, env }) => {
     const url = String(f.url || "").trim().slice(0, 500);
     if (!/^https:\/\/[^\s]+$/i.test(url)) return err("Paste the preview link (it starts with https://).");
     const note = String(f.note || "").trim().slice(0, 1000);
-    await env.DB.prepare("UPDATE change_requests SET status = 'preview', preview_url = ?, preview_note = ?, previewed_at = ?, updated_at = ? WHERE id = ?")
-      .bind(url, note, now, now, id).run();
-    const mailed = await toClient(env, r.email, `Your preview is ready: ${r.kind.toLowerCase()} changes to ${r.website || "your website"}`, [
-      "Hi,",
-      `Your changes are ready to check: ${url}`,
-      ...(note ? [note] : []),
-      "Have a look. If you're happy, press \"Looks good, put it live\" in your account and we'll put it live. If you'd like anything different, press \"Change something\" and tell us.",
-      "Nothing changes on your live website until you've approved it.",
-    ], "Approve or change it");
+    const token = b64url(randomBytes(24));  // the email's Approve / Ask for tweaks buttons work without signing in
+    await env.DB.prepare("UPDATE change_requests SET status = 'preview', preview_url = ?, preview_note = ?, previewed_at = COALESCE(previewed_at, ?), approve_token = ?, updated_at = ? WHERE id = ?")
+      .bind(url, note, now, token, now, id).run();
+    const mailed = await toClientPreview(env, r, url, note, token);
     return json({ ok: true, mailed });
   }
   if (f.action === "live") {

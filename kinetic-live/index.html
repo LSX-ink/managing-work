@@ -1299,7 +1299,7 @@ dialog.legal .legal-x { position: absolute; top: 0; right: 0; }
   <div class="wrap">
     <a class="logo" href="#top"><svg viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7" fill="var(--accent)"/><path d="M10 7.5v13M10 15 17.5 7.5M13.2 12.3 18.5 20.5" stroke="var(--accent-ink)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>Kinetic</a>
     <nav aria-label="Main">
-      <a href="#styles">Styles</a><a href="#lab">Colour lab</a><a href="#quote">Quote</a><a href="#changes">Changes</a><a href="#account">Client area</a><a href="#about">About</a><a href="#faq">FAQ</a>
+      <a href="#styles">Styles</a><a href="#lab">Colour lab</a><a href="#quote">Quote</a><a href="#check">Free check</a><a href="#changes">Changes</a><a href="#account">Client area</a><a href="#about">About</a><a href="#faq">FAQ</a>
     </nav>
     <div class="right"><a class="btn accent" href="#vision">Start a project</a>
       <button class="menu-btn" type="button" id="menu-open" aria-expanded="false" aria-controls="menu"><span class="burger" aria-hidden="true"></span>Menu</button></div>
@@ -1404,7 +1404,6 @@ dialog.legal .legal-x { position: absolute; top: 0; right: 0; }
       <div>
         <div class="packs" role="radiogroup" aria-label="Website package" id="packs"></div>
         <label class="addon existing"><input type="checkbox" id="existing"><span><b>I already have a website</b><br>Get 20% off a Business website or Online shop when we rebuild your current site.</span><em>20% off</em></label>
-        <label class="addon existing kx-conv" id="founding-row" hidden><input type="checkbox" id="founding"><span><b>Founding client offer</b><br>£100 off any website for one of our first <span id="founding-left">3</span> clients, in return for an honest Google review and letting us show your site. Not combined with the 20% off; you get whichever saves you more.</span><em>£100 off</em></label>
         <h3 class="addons-title">Add-ons</h3>
         <div class="addons" id="addons"></div>
       </div>
@@ -1420,9 +1419,83 @@ dialog.legal .legal-x { position: absolute; top: 0; right: 0; }
   </div>
 </section>
 
+<section id="check" aria-labelledby="check-title">
+  <!-- owner, 30 Nov 2026: free website check: a score and the top 3 problems, and their email as a lead -->
+  <div class="wrap">
+    <div class="head"><h2 id="check-title">Free website check</h2>
+      <p class="lede">Enter your web address and see in seconds how your website scores, and the three things costing you the most customers.</p></div>
+    <form id="wc-form" class="wc" novalidate>
+      <label for="wc-url" class="sr">Your website address</label>
+      <input id="wc-url" type="text" inputmode="url" autocomplete="url" placeholder="yourbusiness.co.uk" required>
+      <button class="btn accent" id="wc-go" type="submit">Check my website</button>
+    </form>
+    <p class="wc-msg" id="wc-msg" role="status"></p>
+    <div class="wc-out" id="wc-out" hidden>
+      <div class="wc-score"><span id="wc-num">0</span><small>/100</small><p id="wc-site"></p></div>
+      <ol id="wc-list"></ol>
+      <form id="wc-lead" class="wc" novalidate>
+        <label for="wc-email">Email me this report and how to fix it</label>
+        <input id="wc-email" type="email" autocomplete="email" placeholder="you@yourbusiness.co.uk" required>
+        <label class="wc-mk"><input type="checkbox" id="wc-mk"> Also send me website tips and offers (unsubscribe any time)</label>
+        <button class="btn" type="submit">Send my report</button>
+      </form>
+      <p class="wc-msg" id="wc-lead-msg" role="status"></p>
+    </div>
+  </div>
+  <style>
+    #check .wc{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:14px}
+    #check .wc input[type=text],#check .wc input[type=email]{flex:1 1 260px;min-width:0;padding:14px 16px;border-radius:12px;border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.06);color:inherit;font:inherit}
+    #check .wc label{flex-basis:100%;font-weight:600}
+    #check .wc .wc-mk{font-weight:400;opacity:.8;display:flex;gap:8px;align-items:center}
+    #check .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+    #check .wc-msg{min-height:1.4em;margin-top:10px;opacity:.85}
+    #check .wc-out{margin-top:18px;display:grid;gap:14px}
+    #check .wc-score{font:800 clamp(3rem,9vw,5rem)/1 var(--display,inherit)}
+    #check .wc-score small{font-size:.35em;opacity:.7}
+    #check .wc-score p{font:500 1rem var(--body,inherit);opacity:.75;margin:6px 0 0}
+    #check ol{margin:0;padding-left:22px;display:grid;gap:8px}
+  </style>
+  <script>
+  (() => {
+    const $ = s => document.querySelector(s);
+    let last = null;
+    $("#wc-form").addEventListener("submit", async e => {
+      e.preventDefault();
+      const url = $("#wc-url").value.trim(); if (!url) { $("#wc-msg").textContent = "Enter your website address first."; return; }
+      $("#wc-go").disabled = true; $("#wc-msg").textContent = "Checking " + url + "…"; $("#wc-out").hidden = true;
+      try {
+        const d = await fetch("/api/site-check?url=" + encodeURIComponent(url)).then(r => r.json());
+        if (!d.ok) { $("#wc-msg").textContent = d.message || d.error || "We couldn't check that website."; return; }
+        last = d; $("#wc-msg").textContent = "";
+        $("#wc-num").textContent = d.score; $("#wc-site").textContent = d.url + " · answered in " + d.seconds + "s";
+        const list = $("#wc-list"); list.innerHTML = "";
+        (d.problems.length ? d.problems : [{ line: "No big problems found. Nice work." }]).forEach(p => { const li = document.createElement("li"); li.textContent = p.line; list.append(li); });
+        $("#wc-out").hidden = false;
+      } catch { $("#wc-msg").textContent = "We couldn't check that website just now. Try again."; }
+      finally { $("#wc-go").disabled = false; }
+    });
+    $("#wc-lead").addEventListener("submit", async e => {
+      e.preventDefault(); if (!last) return;
+      const email = $("#wc-email").value.trim();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { $("#wc-lead-msg").textContent = "Please check your email address."; return; }
+      const r = await fetch("/api/site-check", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, url: last.url, score: last.score, problems: last.problems, marketing: $("#wc-mk").checked }) })
+        .then(async x => ({ ok: x.ok, d: await x.json().catch(() => ({})) })).catch(() => ({ ok: false, d: {} }));
+      $("#wc-lead-msg").textContent = r.ok ? "Sent. Check your inbox." : (r.d.error || "That didn't send. Try again.");
+    });
+  })();
+  </script>
+</section>
+
 <section id="changes" aria-labelledby="changes-title">
   <div class="wrap">
     <div class="head"><h2 id="changes-title">Want only a few changes to your website?</h2>
+      <p class="speed-badge" id="speed-badge"><span aria-hidden="true">⏱</span> Changes made within 2 hours, with a preview first</p>
+      <script>/* owner, 30 Nov 2026: our real average on recent changes, once there are at least 3 */
+      fetch("/api/public/change-speed").then(r => r.json()).then(d => { if (d.averageMinutes != null) {
+        const m = d.averageMinutes, t = m < 60 ? m + " minutes" : Math.floor(m / 60) + "h " + (m % 60) + "m";
+        document.getElementById("speed-badge").lastChild.textContent = " Changes made within 2 hours: our average on the last " + d.count + " was " + t; } }).catch(() => {});</script>
+      <style>.speed-badge{display:inline-flex;gap:8px;align-items:center;padding:8px 14px;border-radius:999px;background:rgba(120,120,255,.14);font-weight:600;margin:6px 0 10px}</style>
       <p class="lede">Already have a website? Join our hosting and care plan and we'll make your changes for you: new wording, design tweaks and new pictures, all done professionally. £20 a month if your website is a single page, £25 for up to 5 pages, £30 for more than 5 pages.</p></div>
     <div class="account">
       <article><h3>Join from £20 a month</h3><p>Pick the plan for the size of your website, then send us what you want changed and we'll do it. Paid monthly by card. No long contract: cancel whenever you like.</p>
@@ -2980,14 +3053,11 @@ dialog.legal .legal-x { position: absolute; top: 0; right: 0; }
   ];
   // Existing-website discount: 20% off the Business website and Online shop packages (not the Starter, not add-ons).
   const EXISTING_OFF = 0.2;
-  // Founding client offer: £100 off any package for the first few clients. Lower FOUNDING_LEFT as places
-  // go; at 0 the offer disappears from the page.
-  const FOUNDING_LEFT = 0, FOUNDING_OFF = 100;  // owner, 30 Nov 2026: founding client offer removed
+  // (owner, 30 Nov 2026: the founding client offer was removed everywhere)
   const existingOff = p => state.existing && (p.id === "business" || p.id === "shop") ? Math.round(p.price * EXISTING_OFF) : 0;
-  const foundingOff = () => state.founding && FOUNDING_LEFT > 0 ? FOUNDING_OFF : 0;
-  const discountFor = p => Math.max(existingOff(p), foundingOff());
-  const discountName = p => foundingOff() >= existingOff(p) ? "Founding client offer" : "Existing website discount (20%)";
-  const discountShort = p => foundingOff() >= existingOff(p) ? "founding client offer" : "20% off";
+  const discountFor = p => existingOff(p);
+  const discountName = () => "Existing website discount (20%)";
+  const discountShort = () => "20% off";
   function renderPacks() {
     $("#packs").innerHTML = PACKS.map(p => { const off = discountFor(p);
       return `<label class="pack"><input type="radio" name="pack" value="${p.id}" ${state.pack === p.id ? "checked" : ""}>
@@ -3029,11 +3099,7 @@ dialog.legal .legal-x { position: absolute; top: 0; right: 0; }
   $("#care").addEventListener("change", e => { state.care = e.target.checked; save(); quote(); });
   $("#existing").checked = !!state.existing;
   $("#existing").addEventListener("change", e => { state.existing = e.target.checked; save(); renderPacks(); quote(); });
-  if (FOUNDING_LEFT > 0) {
-    $("#founding-left").textContent = FOUNDING_LEFT;
-    $("#founding").checked = !!state.founding;
-    $("#founding").addEventListener("change", e => { state.founding = e.target.checked; save(); renderPacks(); quote(); });
-  } else { $("#founding-row").remove(); state.founding = false; }
+  state.founding = false;
   let shownTotal = null;
   function showTotal(t) {
     const el = $("#q-total");
@@ -3056,7 +3122,7 @@ dialog.legal .legal-x { position: absolute; top: 0; right: 0; }
     const total = lines.reduce((s, [, v]) => s + v, 0);
     showTotal(total);
     $("#q-lines").innerHTML = lines.map(([n, v]) => `<dt>${n}</dt><dd>${v < 0 ? "\u2212" + money(-v) : money(v)}</dd>`).join("") +
-      (state.existing && !existingOff(p) && !foundingOff() ? `<dt>Existing website discount</dt><dd>Business or Shop only</dd>` : "") +
+      (state.existing && !existingOff(p) ? `<dt>Existing website discount</dt><dd>Business or Shop only</dd>` : "") +
       `<dt>Deposit to start (50%)</dt><dd>${money(total / 2)}</dd>` + (state.care ? `<dt>Hosting and care (monthly, from go-live)</dt><dd>${money(carePrice())}/month</dd>` : "");
     $("#care-price").textContent = `${money(carePrice())}/mo`;
     $("#q-time").textContent = "Ready in " + p.weeks + " from your go-ahead";
@@ -3936,7 +4002,7 @@ html.kw-fx .kE-pay{display:grid;gap:8px;border-top:1px solid color-mix(in srgb,v
   const ticked = id => { const i = q1(`#addons [data-a="${id}"]`); return !!(i && i.checked); };
   function hintText() {
     const p = packId(), ex = (q1("#existing") || {}).checked, care = (q1("#care") || {}).checked;
-    if (ex && p === "starter" && !(q1("#founding") || {}).checked) return "The 20% off for an existing website applies to the Business website or Online shop, not the Starter.";
+    if (ex && p === "starter") return "The 20% off for an existing website applies to the Business website or Online shop, not the Starter.";
     if (ticked("extra") && p === "starter") return "The Starter website is one page. The Business website includes up to 5 pages.";
     if (ticked("copy")) return "We write the copy with you anyway. This add-on is for whole pages written for you, at £60 a page.";
     if (care === false) return `Hosting and care covers your domain, hosting, security updates, backups and small text changes for ${gbp(careOf(p))} a month, with no long contract.`;

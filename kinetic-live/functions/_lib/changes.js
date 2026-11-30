@@ -23,3 +23,17 @@ export function toOwner(env, subject, text) {
   if (!env.NOTIFY_TO) return Promise.resolve(false);
   return sendMail(env, { to: env.NOTIFY_TO, subject, text, html: `<p style="white-space:pre-wrap">${escHtml(text)}</p>` });
 }
+
+// The preview email: Approve and Ask for tweaks buttons that work straight from the email (owner, 30 Nov 2026).
+export function toClientPreview(env, r, url, note, token) {
+  const base = "https://kineticwebdesigns.co.uk/approve/?id=" + r.id + "&t=" + encodeURIComponent(token);
+  const subject = `Your preview is ready: ${String(r.kind || "").toLowerCase()} changes to ${r.website || "your website"}`;
+  const lines = ["Hi,", `Your changes are ready to check: ${url}`, ...(note ? [note] : []),
+    "If you're happy, press Approve and we'll put it live. If you'd like anything different, press Ask for tweaks.",
+    "Nothing changes on your live website until you approve it."];
+  const btn = (href, label, solid) => `<a href="${href}" style="display:inline-block;margin:0 8px 8px 0;padding:10px 16px;border-radius:8px;text-decoration:none;${solid ? "background:#5b5bd6;color:#fff" : "border:1px solid #5b5bd6;color:#5b5bd6"}">${escHtml(label)}</a>`;
+  const html = lines.map(l => `<p>${escHtml(l)}</p>`).join("") +
+    `<p>${btn(url, "See the preview", false)}</p><p>${btn(base + "&a=approve", "Approve", true)}${btn(base + "&a=tweak", "Ask for tweaks", false)}</p><p>Kinetic Web Designs</p>`;
+  const text = lines.join("\n\n") + `\n\nApprove: ${base}&a=approve\nAsk for tweaks: ${base}&a=tweak\n\nKinetic Web Designs`;
+  return sendMail(env, { to: r.email, subject, text, html, replyTo: env.NOTIFY_TO });
+}

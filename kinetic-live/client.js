@@ -176,6 +176,24 @@ window.KC = (() => {
       }
     }
     if (live.length) show($("#buy"), false);
+    // owner, 30 Nov 2026: move between £20, £25 and £30 as their website grows or shrinks. Stripe's own secure
+    // page does the switch (prorated), so card details never come near us.
+    if (live.length) {
+      const now = live[0].amount || 0;
+      const opts = [[2000, "Single page", "£20 a month"], [2500, "Up to 5 pages", "£25 a month"], [3000, "More than 5 pages", "£30 a month"]]
+        .filter(([a]) => a !== now);
+      const box = document.createElement("div"); box.className = "switch";
+      box.innerHTML = '<h3 class="sub">Change your plan</h3><p class="muted">Website grown or shrunk? Move to another plan. The difference is worked out to the day, so you only pay for what you use.</p><div class="choices"></div>';
+      for (const [, name, price] of opts) {
+        const a = document.createElement("a"); a.className = "choice";
+        a.innerHTML = "<b></b><span></span>"; a.querySelector("b").textContent = (now && opts[0] && now > 0 ? "Move to " : "") + name; a.querySelector("span").textContent = price;
+        if (who.portal) { a.href = who.portal; a.target = "_blank"; a.rel = "noopener"; }
+        else { a.href = "mailto:alfredw.lsx@gmail.com?subject=" + encodeURIComponent("Change my plan to " + name + " (" + who.email + ")"); }
+        box.querySelector(".choices").append(a);
+      }
+      if (who.portal) box.append(Object.assign(document.createElement("p"), { className: "muted", textContent: "On the next page, choose \"Update plan\" and pick the new one." }));
+      $("#plans").append(box);
+    }
     const portal = $("#portal");
     if (who.portal) { portal.href = who.portal; portal.target = "_blank"; portal.rel = "noopener"; }
     else { portal.href = "mailto:alfredw.lsx@gmail.com?subject=" + encodeURIComponent("My hosting and care plan (" + who.email + ")"); portal.textContent = "Email us about payments or cancelling"; }
@@ -186,7 +204,7 @@ window.KC = (() => {
     if (site && !$("#ch-site").value) $("#ch-site").value = site.website;
     // owner, 30 Nov 2026: changes within 2 hours, a preview first, live once they're happy
     const STATUS = { received: ["Received", "wait"], "in progress": ["We're on it", "wait"], preview: ["Preview ready", "act"],
-      approved: ["Approved: going live", "wait"], revise: ["Making your changes", "wait"], done: ["Live", ""] };
+      approved: ["Approved: going live", "wait"], revise: ["Making your tweaks", "wait"], done: ["✓ Done: live", "ok"] };
     const ukTime = ms => new Date(ms).toLocaleTimeString("en-GB", { timeZone: "Europe/London", hour: "2-digit", minute: "2-digit" });
     const ukDay = ms => new Date(ms).toLocaleDateString("en-GB", { timeZone: "Europe/London", day: "numeric", month: "short" });
     const by = ms => (ukDay(ms) === ukDay(Date.now()) ? "" : ukDay(ms) + ", ") + ukTime(ms);
@@ -196,6 +214,14 @@ window.KC = (() => {
       if (!r.ok) { box.querySelector(".msg")?.remove(); box.append(line(r.d.error || "That didn't work. Try again.", "msg bad")); return; }
       listChanges();
     }
+    // the countdown on each request waiting for its preview, updated every 15 seconds (owner, 30 Nov 2026)
+    function tick(el) {
+      const left = Number(el.dataset.due) - Date.now();
+      if (left <= 0) { el.textContent = "Your preview is on its way: we'll email you the moment it's ready."; return; }
+      const m = Math.ceil(left / 60000), h = Math.floor(m / 60);
+      el.textContent = "Preview due in " + (h ? h + "h " : "") + (m % 60) + "m (by " + by(Number(el.dataset.due)) + ", UK time)";
+    }
+    setInterval(() => document.querySelectorAll("#ch-list .due[data-due]").forEach(tick), 15000);
     async function listChanges() {
       const r = await fetch("/api/client/changes", { credentials: "same-origin" }).then(x => x.json()).catch(() => ({}));
       const list = $("#ch-list"); const reqs = r.requests || [];
@@ -209,9 +235,7 @@ window.KC = (() => {
         const t = d.querySelector(".tag"); t.textContent = label; if (cls) t.classList.add(cls);
         d.querySelector("p").textContent = q.details + (q.files ? "\n\nAttached: " + q.files : "");
         if (q.due_at && ["received", "in progress", "revise"].includes(q.status)) {
-          const late = Date.now() > q.due_at;
-          d.append(line(late ? "Your preview is on its way: we'll email you the moment it's ready." :
-            "Your preview will be ready by " + by(q.due_at) + " (UK time).", "due"));
+          const due = line("", "due"); due.dataset.due = q.due_at; tick(due); d.append(due);  // a live 2-hour countdown
         }
         if (q.client_note && q.status === "revise") d.append(line("You asked: " + q.client_note, "muted"));
         if (q.status === "preview" && q.preview_url) {
@@ -219,14 +243,14 @@ window.KC = (() => {
           const a = document.createElement("a"); a.className = "btn ghost"; a.href = q.preview_url; a.target = "_blank"; a.rel = "noopener";
           a.textContent = "See the preview"; box.append(a);
           if (q.preview_note) box.append(line(q.preview_note, "muted"));
-          const ok = document.createElement("button"); ok.type = "button"; ok.className = "btn"; ok.textContent = "Looks good, put it live";
-          const ch = document.createElement("button"); ch.type = "button"; ch.className = "btn ghost"; ch.textContent = "Change something";
+          const ok = document.createElement("button"); ok.type = "button"; ok.className = "btn"; ok.textContent = "Approve: put it live";
+          const ch = document.createElement("button"); ch.type = "button"; ch.className = "btn ghost"; ch.textContent = "Ask for tweaks";
           const row = document.createElement("div"); row.className = "row"; row.append(ok, ch); box.append(row);
           box.append(line("Nothing changes on your live website until you approve it.", "muted"));
           ok.addEventListener("click", () => { busy(ok, true, "Approving…"); reply(q.id, "approve", "", box); });
           ch.addEventListener("click", () => {
             if (box.querySelector("textarea")) return;
-            const ta = document.createElement("textarea"); ta.rows = 3; ta.placeholder = "What would you like different?";
+            const ta = document.createElement("textarea"); ta.rows = 3; ta.placeholder = "What would you like tweaked?";
             const send = document.createElement("button"); send.type = "button"; send.className = "btn"; send.textContent = "Send";
             box.append(ta, send); ta.focus();
             send.addEventListener("click", () => { busy(send, true, "Sending…"); reply(q.id, "revise", ta.value, box); });
