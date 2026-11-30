@@ -1420,6 +1420,7 @@ dialog.legal .legal-x { position: absolute; top: 0; right: 0; }
         <small id="q-time">Ready in 2 to 4 weeks</small>
         <small class="vat-note">This is the full price. We are not VAT registered, so no VAT is added.</small>
         <a class="btn" href="#vision" id="q-cta">Add to my brief</a>
+        <a class="btn ghost" href="#" id="q-pay" hidden>Pay the deposit by card</a>
       </aside>
     </div>
   </div>
@@ -3122,9 +3123,11 @@ dialog.legal .legal-x { position: absolute; top: 0; right: 0; }
     requestAnimationFrame(step);
     setTimeout(() => { if (shownTotal === t) el.textContent = money(t); }, 400);  // lands on the exact total even if animation is paused
   }
+  fetch("/api/public/pay-items").then(r => r.json()).then(d => { window.KX_PAY = d.items || []; quote(); }).catch(() => {});
   function quote() {
     const p = PACKS.find(x => x.id === state.pack) || PACKS[1];
     if (p.monthly) {  // site maintenance: a monthly price, any add-ons are one-off
+      if ($("#q-pay")) $("#q-pay").hidden = true;
       const extra = [];
       ADDONS.forEach(a => { const q = state.addons[a.id]; if (q) extra.push([a.name + (a.per ? ` × ${q}` : ""), a.price * (a.per ? q : 1)]); });
       const once = extra.reduce((t, [, v]) => t + v, 0);
@@ -3141,6 +3144,8 @@ dialog.legal .legal-x { position: absolute; top: 0; right: 0; }
     }
     totalSuffix = "";
     if ($("#q-cta")) { $("#q-cta").textContent = "Add to my brief"; $("#q-cta").href = "#vision"; }
+    { const pay = $("#q-pay"), dep = (window.KX_PAY || []).find(i => i.id === p.id + "_deposit");  // owner, 30 Nov 2026
+      if (pay) { pay.hidden = !dep; if (dep) { pay.href = "/api/client/pay?item=" + dep.id; pay.textContent = "Pay the deposit by card (" + money(dep.amount / 100) + ")"; } } }
     const lines = [[p.name, p.price]];
     if (discountFor(p)) lines.push([discountName(p), -discountFor(p)]);
     ADDONS.forEach(a => { const q = state.addons[a.id]; if (q) lines.push([a.name + (a.per ? ` × ${q}` : ""), a.price * (a.per ? q : 1)]); });

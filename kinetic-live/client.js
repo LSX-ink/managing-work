@@ -178,6 +178,24 @@ window.KC = (() => {
       }
     }
     if (live.length) show($("#buy"), false);
+    // owner, 30 Nov 2026: every service payable by card; only those with a Stripe link show
+    fetch("/api/public/pay-items").then(r => r.json()).then(d => {
+      const items = d.items || []; if (!items.length) return;
+      const list = $("#pay-list"), groups = {};
+      for (const it of items) (groups[it.group] = groups[it.group] || []).push(it);
+      for (const [g, its] of Object.entries(groups)) {
+        const h = document.createElement("h3"); h.className = "sub"; h.textContent = g; list.append(h);
+        const box = document.createElement("div"); box.className = "choices";
+        for (const it of its) {
+          const a = document.createElement("a"); a.className = "choice"; a.href = "/api/client/pay?item=" + encodeURIComponent(it.id);
+          a.innerHTML = "<b></b><span></span>"; a.querySelector("b").textContent = it.name;
+          a.querySelector("span").textContent = money(it.amount, "gbp") + (it.per ? " per " + it.per : "") + (it.monthly ? " a month" : "");
+          box.append(a);
+        }
+        list.append(box);
+      }
+      show($("#pay"), true);
+    }).catch(() => {});
     // owner, 30 Nov 2026: move between £20, £25 and £30 as their website grows or shrinks. Stripe's own secure
     // page does the switch (prorated), so card details never come near us.
     if (live.length) {
