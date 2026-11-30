@@ -959,6 +959,7 @@ section { padding-block: clamp(64px, 9vw, 112px); }
 .addon input[type="number"] { width: 56px; font: 500 .9rem var(--mono); padding: 5px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--ink); }
 .addon.existing { margin-top: 12px; background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); }
 .addon.existing em { color: var(--accent); font-weight: 600; }
+.pack .price small { font-size: .7rem; font-weight: 500; color: var(--muted); margin-left: 2px; }
 .pack .price s { display: block; font-size: .85rem; font-weight: 500; color: var(--muted); text-align: right; }
 .care-addon { grid-column: 1 / -1; background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); }
 .care-why { grid-column: 1 / -1; }
@@ -3035,7 +3036,11 @@ dialog.legal .legal-x { position: absolute; top: 0; right: 0; }
     { id: "shop", name: "Online shop", price: 1595, weeks: "4 to 6 weeks", desc: "Everything in Business, plus a shop with up to 20 products, card payments and delivery options." },
     // Shopify packages (same prices as Alfred's kinetic_sales.py)
     { id: "shopify_redesign", name: "Shopify store redesign", price: 595, shopify: true, weeks: "2 to 3 weeks", desc: "A new look for your existing Shopify store: a home page in your brand with movement and personality, product and collection pages to match, a speed clean-up and 2 rounds of changes. Your products, orders and customers stay where they are." },
-    { id: "shopify_setup", name: "Shopify store setup", price: 995, shopify: true, weeks: "3 to 5 weeks", desc: "A new Shopify store designed and set up for you: a theme that feels like your brand, up to 25 products added, collections, payments, delivery and tax settings, a reviews app and 3 rounds of changes." }
+    { id: "shopify_setup", name: "Shopify store setup", price: 995, shopify: true, weeks: "3 to 5 weeks", desc: "A new Shopify store designed and set up for you: a theme that feels like your brand, up to 25 products added, collections, payments, delivery and tax settings, a reviews app and 3 rounds of changes." },
+    // Site maintenance, monthly (owner, 30 Nov 2026): starter one-page £20, business 1 to 5 pages £25, more than 5 pages £30
+    { id: "maint_starter", name: "Site maintenance: Starter", price: 20, monthly: true, desc: "For one-page websites. Hosting, security, backups and the changes you ask for, made within 2 hours with a preview first." },
+    { id: "maint_business", name: "Site maintenance: Business", price: 25, monthly: true, desc: "For websites of 1 to 5 pages. Hosting, security, backups and the changes you ask for, made within 2 hours with a preview first." },
+    { id: "maint_large", name: "Site maintenance: 5+ pages", price: 30, monthly: true, desc: "For websites of more than 5 pages. Hosting, security, backups and the changes you ask for, made within 2 hours with a preview first." },
   ];
   const ADDONS = [
     { id: "logo", name: "Logo design", price: 150,
@@ -3061,8 +3066,8 @@ dialog.legal .legal-x { position: absolute; top: 0; right: 0; }
   function renderPacks() {
     $("#packs").innerHTML = PACKS.map(p => { const off = discountFor(p);
       return `<label class="pack"><input type="radio" name="pack" value="${p.id}" ${state.pack === p.id ? "checked" : ""}>
-      <span><h3>${p.name}${p.popular ? '<span class="badge">Recommended</span>' : ""}${p.shopify ? '<span class="badge shopify">Shopify</span>' : ""}</h3><p>${p.desc}</p></span>
-      <span class="price">${off ? `<s>${money(p.price)}</s>${money(p.price - off)}` : money(p.price)}</span></label>`; }).join("");
+      <span><h3>${p.name}${p.popular ? '<span class="badge">Recommended</span>' : ""}${p.shopify ? '<span class="badge shopify">Shopify</span>' : ""}${p.monthly ? '<span class="badge">Monthly</span>' : ""}</h3><p>${p.desc}</p></span>
+      <span class="price">${p.monthly ? money(p.price) + "<small>/month</small>" : off ? `<s>${money(p.price)}</s>${money(p.price - off)}` : money(p.price)}</span></label>`; }).join("");
   }
   renderPacks();
   $("#addons").innerHTML = ADDONS.map(a => `<label class="addon"><input type="checkbox" data-a="${a.id}" ${state.addons[a.id] ? "checked" : ""}><span>${a.name}</span>
@@ -3100,9 +3105,10 @@ dialog.legal .legal-x { position: absolute; top: 0; right: 0; }
   $("#existing").checked = !!state.existing;
   $("#existing").addEventListener("change", e => { state.existing = e.target.checked; save(); renderPacks(); quote(); });
   state.founding = false;
-  let shownTotal = null;
+  let shownTotal = null, totalSuffix = "";
   function showTotal(t) {
     const el = $("#q-total");
+    if (totalSuffix) { shownTotal = t; el.textContent = money(t) + totalSuffix; return; }  // a monthly plan: no count-up
     if (shownTotal === null || matchMedia("(prefers-reduced-motion: kx-off)").matches) { shownTotal = t; el.textContent = money(t); return; }
     const from = shownTotal, start = performance.now(); shownTotal = t;
     const step = now => {
@@ -3116,6 +3122,20 @@ dialog.legal .legal-x { position: absolute; top: 0; right: 0; }
   }
   function quote() {
     const p = PACKS.find(x => x.id === state.pack) || PACKS[1];
+    if (p.monthly) {  // site maintenance: a monthly price, any add-ons are one-off
+      const extra = [];
+      ADDONS.forEach(a => { const q = state.addons[a.id]; if (q) extra.push([a.name + (a.per ? ` × ${q}` : ""), a.price * (a.per ? q : 1)]); });
+      const once = extra.reduce((t, [, v]) => t + v, 0);
+      totalSuffix = "/month"; showTotal(p.price);
+      $("#q-lines").innerHTML = `<dt>${p.name}</dt><dd>${money(p.price)}/month</dd>` +
+        extra.map(([n, v]) => `<dt>${n} (one-off)</dt><dd>${money(v)}</dd>`).join("") +
+        (once ? `<dt>Deposit for the one-off add-ons (50%)</dt><dd>${money(once / 2)}</dd>` : "") +
+        `<dt>Contract</dt><dd>None: cancel any time</dd>`;
+      $("#care-price").textContent = `${money(carePrice())}/mo`;
+      $("#q-time").textContent = "Starts as soon as you sign up";
+      state.total = p.price; summary(); return;
+    }
+    totalSuffix = "";
     const lines = [[p.name, p.price]];
     if (discountFor(p)) lines.push([discountName(p), -discountFor(p)]);
     ADDONS.forEach(a => { const q = state.addons[a.id]; if (q) lines.push([a.name + (a.per ? ` × ${q}` : ""), a.price * (a.per ? q : 1)]); });
@@ -3137,7 +3157,8 @@ dialog.legal .legal-x { position: absolute; top: 0; right: 0; }
     $("#s-tpl").textContent = (TEMPLATES.find(t => t.id === state.tpl) || TEMPLATES[0]).name;
     $("#s-pack").textContent = (PACKS.find(p => p.id === state.pack) || PACKS[1]).name;
     const pk = PACKS.find(p => p.id === state.pack) || PACKS[1];
-    $("#s-total").textContent = money(state.total || 895) + (state.care ? ` + ${money(carePrice())}/month` : "") + (discountFor(pk) ? ` (${discountShort(pk)})` : "");
+    $("#s-total").textContent = pk.monthly ? money(pk.price) + "/month" :
+      money(state.total || 895) + (state.care ? ` + ${money(carePrice())}/month` : "") + (discountFor(pk) ? ` (${discountShort(pk)})` : "");
   }
   const draft = store.get("brief") || {};
   ["name", "biz", "email", "phone", "what", "current", "look", "like", "ref", "when"].forEach(k => {
