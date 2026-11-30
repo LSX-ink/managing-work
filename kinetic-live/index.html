@@ -987,6 +987,11 @@ section { padding-block: clamp(64px, 9vw, 112px); }
 .account p { color: var(--muted); max-width: 62ch; }
 .account .btn { justify-self: end; }
 @media (max-width: 760px) { .account article { grid-template-columns: 1fr; } .account .btn { justify-self: start; } }
+/* owner, 30 Nov 2026: the three plan buttons fit in their boxes: they get a wider column and stack neatly */
+.account article:has(.plan-picks) { grid-template-columns: 200px 1fr minmax(260px, 300px); }
+.account .plan-picks { flex-direction: column; align-items: stretch; }
+.account .plan-picks .btn { justify-self: auto; width: 100%; white-space: normal; line-height: 1.25; text-align: center; padding: 13px 16px; }
+@media (max-width: 760px) { .account article:has(.plan-picks) { grid-template-columns: 1fr; } .account .plan-picks .btn { width: 100%; } }
 .secure-note { margin-top: 18px; color: var(--muted); font-size: .9rem; max-width: 70ch; }
 .addr { font-family: var(--mono); font-size: .92em; color: var(--ink); user-select: all; }
 
