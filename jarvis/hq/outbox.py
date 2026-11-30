@@ -784,7 +784,7 @@ async def ai_check(ctx, p: dict, subject: str, body: str) -> tuple[bool, str]:
               "it is addressed to the right business; every claim about their website is plausible from the facts; "
               "it is polite, professional, honest and specific; British English; no made-up facts, prices or "
               "promises beyond: websites from £395 (or the local equivalent), half when we start building and half "
-              "once complete (a Shopify store redesign is from £595 or the local equivalent), a free home page mock-up we really made for them (its link is in the facts as free_mockup_we_made), 'see your design before you pay anything', anything about their current website taken from site_check (our automated check of it, which is real), the offer to look after a website they already have (monthly changes to the wording, design and pictures for £20 a month for a single page, £25 for up to 5 pages, £30 for more than 5 pages: our real hosting-and-care plans, owner 15-16 Nov 2026), the free website offer (owner, 24 Nov 2026, real: we rebuild the website of a business that has a weak one for free, in return for permission to show the finished site in our portfolio, open to the first 100 businesses who say yes; when the facts say free_offer is true, the email offers this instead of a mock-up and the website price, and needs no mock-up link; it still includes the care plan line 'business websites starting at £25 a month', which is expected and fine), the care plan line 'business websites starting at £25 a month' (our real plan for a website of up to 5 pages), that we make the changes a business asks for within 2 hours of them emailing us, send them a preview first, and only put the changes live once they're happy (owner, 30 Nov 2026, real), an invitation to follow "
+              "once complete (a Shopify store redesign is from £595 or the local equivalent), a free home page mock-up we really made for them (its link is in the facts as free_mockup_we_made), 'see your design before you pay anything', anything about their current website taken from site_check (our automated check of it, which is real), the offer to look after a website they already have (monthly changes to the wording, design and pictures for £20 a month for a single page, £25 for up to 5 pages, £30 for more than 5 pages: our real hosting-and-care plans, owner 15-16 Nov 2026), the free website offer (owner, 24 Nov 2026, real: we rebuild the website of a business that has a weak one for free, in return for permission to show the finished site in our portfolio, open to the first 100 businesses who say yes; when the facts say free_offer is true, the email offers this instead of a mock-up and the website price, and needs no mock-up link; it still includes the care plan line 'business websites starting at £25 a month', which is expected and fine), the care plan line 'business websites starting at £25 a month' (our real plan for a website of up to 5 pages), our free-offer form at kineticwebdesigns.co.uk/free/ (real, owner 30 Nov 2026), that we make the changes a business asks for within 2 hours of them emailing us, send them a preview first, and only put the changes live once they're happy (owner, 30 Nov 2026, real), an invitation to follow "
               "Kinetic Web Designs on Instagram (instagram.com/kineticwebdesigns, our real account); it is signed by "
               "Alfred; it has an opt-out line. (30 Nov 2026: everything in the list above is ALLOWED, not required: never hold an email because one of those things is missing. What is required is only the right business, honest claims, signed by Alfred and an opt-out line.) Our own phone number and website in the signature are real (8 Nov 2026: "
               "follow-ups were held for them); our own postal address in the signature is real and allowed (US and Canadian law require one, so emails to the US and Canada carry it; 17 Nov 2026: one was wrongly held for it), and 'from about £395' or its local equivalent is fine. A price in the business's own currency (e.g. $499 or €459) is the "
@@ -951,6 +951,12 @@ def free_issue(p: dict) -> str:
     return line if line.endswith(".") else line + "."
 
 
+def free_form_link(name: str) -> str:
+    """The 'say yes' page (owner, 30 Nov 2026), with their business name filled in."""
+    from urllib.parse import quote
+    return "https://kineticwebdesigns.co.uk/free/?b=" + quote(name or "", safe="")
+
+
 def free_offer_email(settings, p: dict, contact: str = "") -> tuple[str, str]:
     """The owner's email, word for word, with their details filled in. Contact details, the postal address where the
     law asks for one, and the opt-out line come from the sales draft, so the country rules still apply."""
@@ -974,7 +980,8 @@ def free_offer_email(settings, p: dict, contact: str = "") -> tuple[str, str]:
             "We wouldn't want to build your website and then leave you to it. If you'd like us to make small changes so "
             "your website matches your mood each month, we offer a care plan based on the size of your website, with "
             "business websites starting at £25 a month.\n\n"
-            "If you're interested, just reply \"yes\". You can see our work at kineticwebdesigns.co.uk and on Instagram "
+            "If you're interested, just reply \"yes\", or tell us about your business in two minutes here: "
+            f"{free_form_link(name)}\n\nYou can see our work at kineticwebdesigns.co.uk and on Instagram "
             f"@kineticwebdesigns.\n\n{tail}")
     return possessive(f"A free new website for {name}", name), possessive(body, name)
 
@@ -995,7 +1002,8 @@ def free_offer_follow_up(settings, row: dict) -> tuple[str, str] | None:
             "Whatever you decide, we're happy to look after your website for you: anything you need changed, just "
             "email us and we'll make the changes within 2 hours. We'll send you a preview first, and they only go "
             "live once you're happy.\n\n"
-            "If you're interested, just reply \"yes\". You can see our work at kineticwebdesigns.co.uk and on Instagram "
+            "If you're interested, just reply \"yes\", or tell us about your business in two minutes here: "
+            f"{free_form_link(name)}\n\nYou can see our work at kineticwebdesigns.co.uk and on Instagram "
             f"@kineticwebdesigns.\n\n{tail}")
     return possessive(f"Re: A free new website for {name}", name), possessive(body, name)
 

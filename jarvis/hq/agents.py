@@ -133,6 +133,8 @@ async def guardian(ctx: Ctx) -> str:
     try:  # owner, 30 Nov 2026: client change requests are done within 2 hours, so the phone is told
         for note in await change_alarm(ctx):
             b.log("guardian", note, "warn")
+        for note in await free_form_yeses(ctx):
+            b.log("warden", note, "win")
     except Exception as exc:
         b.set("changes.last_error", repr(exc)[:200])
     try:  # Vera's cloud backup: the PC is alive, and what the cloud sent while it was off gets recorded
@@ -723,6 +725,34 @@ async def change_alarm(ctx: Ctx) -> list[str]:
                                    f"WHERE live_at IS NULL AND created_at > {since}")
     notes = change_alarms(rows, ctx.brain, int(_time.time() * 1000))
     for note in notes:
+        await alerts.push(ctx.settings, note, "lead")
+    return notes
+
+
+async def free_form_yeses(ctx: Ctx) -> list[str]:
+    """Businesses that said yes to the free website offer on kineticwebdesigns.co.uk/free/ count towards the 100, and
+    the owner's phone is told (owner, 30 Nov 2026)."""
+    import json as _json
+    import time as _time
+    import alerts
+    import kinetic_site
+    from hq import outbox
+    b = ctx.brain
+    since = int(_time.time() * 1000) - 7 * 86400000
+    rows = await asyncio.to_thread(kinetic_site.wrangler,
+                                   f"SELECT id, business, email, data, created_at FROM briefs WHERE created_at > {since}")
+    notes = []
+    for r in rows:
+        try:
+            data = _json.loads(r.get("data") or "{}")
+        except ValueError:
+            continue
+        if not data.get("freeOffer") or b.get(f"free_form.seen.{r['id']}"):
+            continue
+        b.set(f"free_form.seen.{r['id']}", True)
+        closed = outbox.note_free_yes(b, r.get("business") or "", (r.get("email") or "").lower())
+        note = f"FREE OFFER YES: {r.get('business')} filled in the form ({r.get('email')}). Their details and photos are in your email."
+        notes.append(note + (f" {closed}" if closed.startswith("FREE OFFER FULL") else ""))
         await alerts.push(ctx.settings, note, "lead")
     return notes
 
