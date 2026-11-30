@@ -787,7 +787,7 @@ def report_email(name: str, site: str, month: str, visits: dict | None, speed: d
         lines += ["", "Changes: none this month. Whatever you'd like changed, send it from your account and we'll send "
                       "you a preview within 2 hours."]
     from hq import outbox
-    lines += ["", outbox.WHAT_WE_DO, "", outbox.STAY_LINE]  # owner, 30 Nov 2026
+    lines += ["", outbox.WHAT_WE_DO, "", outbox.SUBSCRIBER_LINE]  # owner, 30 Nov 2026: subscribers can cancel
     lines += ["", "Your account: https://kineticwebdesigns.co.uk/account/", "", "Thanks,", "Alfred, Kinetic Web Designs",
               "07769 789011", "https://kineticwebdesigns.co.uk"]
     return f"Your website in {month}: {site or 'monthly report'}", "\n".join(lines)
