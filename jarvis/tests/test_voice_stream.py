@@ -1351,3 +1351,24 @@ def test_tomorrow_in_the_small_hours_means_the_coming_morning(tmp_path):
     assert not small_hours_morning(dt.datetime(2026, 11, 29, 22, 0), dt.datetime(2026, 11, 29, 23, 0))
     said = _alarm_answer("set an alarm for 7 am tomorrow", en, late)
     assert "Monday" in said or "today" in said, said
+
+
+def test_reminders_for_today_or_tomorrow_and_clearing_them(tmp_path):
+    import datetime as dt
+    import reminders
+    from brain import _reminders_by_day, instant_answer
+    en = Settings(speech_lang="en-GB", memory_dir=str(tmp_path))
+    morning = dt.datetime(2026, 11, 30, 8, 0)
+    for at, text in (("2026-11-30 12:00", "call Mum"), ("2026-11-30 19:30", "bins out"),
+                     ("2026-12-01 09:00", "pay rent"), ("2026-12-01 06:00", "Your alarm")):
+        reminders.add(en, at, text, now=morning)
+    assert _reminders_by_day("what reminders have I got today?", en, morning) == "2 reminders today: 12:00 call Mum; 19:30 bins out."
+    assert _reminders_by_day("any reminders tonight", en, morning) == "1 reminder tonight: 19:30 bins out."
+    assert _reminders_by_day("what are my reminders tomorrow", en, morning) == "2 reminders tomorrow: 06:00 alarm; 09:00 pay rent."
+    assert _reminders_by_day("what reminders do I have this morning", en, morning) == "No reminders this morning."
+    assert _reminders_by_day("cancel all my reminders tomorrow", en, morning) == "Cancelled 1 reminder tomorrow. Your alarms are still set."
+    assert _reminders_by_day("clear all reminders", en, morning) == "Cancelled 2 reminders. Your alarms are still set."
+    assert [r["text"] for r in reminders.load(en)] == ["Your alarm"]
+    assert _reminders_by_day("delete all my reminders", en, morning) == "You haven't got any reminders to cancel."
+    assert _reminders_by_day("what reminders do I have?", en, morning) is None  # the full list answers that
+    assert instant_answer("what reminders have I got tomorrow?", en) is not None
