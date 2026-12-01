@@ -501,9 +501,44 @@ _NEXT_REMINDER = re.compile(_NAME + r"(?:when(?:'s| is) my next reminder|what(?:
                             r"|what(?:'s| is) next on my reminders|when(?:'s| is) the next reminder)" + _END, re.I)
 
 
+_DAY_REMINDERS = re.compile(_NAME + r"(?:what reminders (?:do I have|have I got|are (?:there|set))|what(?:'s| is| are) my reminders|"
+                            r"(?:list|read|tell me) (?:all )?my reminders|(?:do I have |have I got )?any reminders) (?:for )?(?P<day>today|tomorrow|this (?:morning|afternoon|evening)|tonight)" + _END, re.I)
+_CLEAR_REMINDERS = re.compile(_NAME + r"(?:cancel|delete|remove|clear|get rid of) (?:all (?:of )?(?:my |the )?|every )reminders?(?: (?P<day>today|tomorrow))?|clear (?:my |the )?reminders(?: (?P<day2>today|tomorrow))?" + _END, re.I)
+
+
+def _reminders_by_day(said: str, settings: Settings, now: dt.datetime | None = None) -> str | None:
+    """'What reminders have I got today?', 'any reminders tomorrow?', 'what reminders are there tonight?' and
+    'cancel all my reminders (tomorrow)'. Alarms are left alone when clearing reminders: 'cancel my alarms' does those."""
+    now = now or dt.datetime.now()
+    m = _DAY_REMINDERS.match(said) or _CLEAR_REMINDERS.match(said)
+    if not m:
+        return None
+    word = (m.groupdict().get("day") or m.groupdict().get("day2") or "").lower()
+    day = now.date() + dt.timedelta(days=1 if word == "tomorrow" else 0)
+    part = {"this morning": (0, 12), "this afternoon": (12, 18), "this evening": (18, 24), "tonight": (18, 24)}.get(word, (0, 24))
+    found = reminders.load(settings)
+    def wanted(r, alarms_too):
+        at = reminders.parse_when(r["at"])
+        return (not word or (at.date() == day and part[0] <= at.hour < part[1])) and (alarms_too or not r["text"].startswith(ALARM))
+    when = {"": "", "today": " today", "tomorrow": " tomorrow"}.get(word, " " + word)
+    if _CLEAR_REMINDERS.match(said):
+        gone = [r for r in found if wanted(r, False)]
+        if not gone:
+            return f"You haven't got any reminders{when} to cancel."
+        reminders.save(settings, [r for r in found if r not in gone])
+        return f"Cancelled {len(gone)} reminder{'s' if len(gone) != 1 else ''}{when}." + (" Your alarms are still set." if any(r["text"].startswith(ALARM) for r in found) else "")
+    hits = sorted((r for r in found if wanted(r, True)), key=lambda r: r["at"])
+    if not hits:
+        return f"No reminders{when}."
+    said_ones = [f"{r['at'][11:]} {'alarm' + r['text'][len(ALARM):] if r['text'].startswith(ALARM) else r['text']}" for r in hits]
+    return f"{len(hits)} reminder{'s' if len(hits) != 1 else ''}{when}: " + "; ".join(said_ones) + "."
+
+
 def _more_reminders(said: str, settings: Settings) -> str | None:
     """'Remind me at 7 pm to call Mum', 'remind me on Friday at 9 am to pay rent', 'remind me in 3 days to…',
     'what's my next reminder?', 'what reminders do I have?' and 'cancel the reminder about the bins'."""
+    if (found := _reminders_by_day(said, settings)) is not None:
+        return found
     if m := _REMIND_AT.match(said):
         return _clock_reminder(m, settings)
     if m := _REMIND_DAYS.match(spoken_numbers(said)):
