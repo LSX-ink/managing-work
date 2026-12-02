@@ -3035,7 +3035,8 @@ dialog.legal .legal-x { position: absolute; top: 0; right: 0; }
   // ---------- quote ----------
   // Monthly hosting and care, by package.
   const CARE = { starter: 20, business: 25, shop: 30, shopify_redesign: 25, shopify_setup: 30 };
-  const carePrice = () => CARE[state.pack] || 25;
+  // owner, 2 Dec 2026: more than one choice can be ticked (e.g. a website + a logo + a care plan)
+  const carePrice = () => { const c = (state.packs || []).map(id => CARE[id]).filter(Boolean); return c.length ? Math.max(...c) : (CARE[state.pack] || 25); };
   const PACKS = [
     { id: "starter", name: "Starter website", price: 395, weeks: "1 to 2 weeks", desc: "One page made for phones, contact form, tap-to-call and Google basics. 2 rounds of changes." },
     { id: "business", name: "Business website", price: 895, popular: true, weeks: "2 to 4 weeks", desc: "Up to 5 pages, basic Google Business Profile linking, share previews and secure hosting setup. 3 rounds of changes." },
@@ -3072,9 +3073,13 @@ dialog.legal .legal-x { position: absolute; top: 0; right: 0; }
   const discountFor = p => existingOff(p);
   const discountName = () => "Existing website discount (20%)";
   const discountShort = () => "20% off";
+  if (!Array.isArray(state.packs) || !state.packs.length) state.packs = [state.pack || "business"];
+  state.packs = PACKS.map(p => p.id).filter(id => state.packs.includes(id));
+  if (!state.packs.length) state.packs = ["business"];
+  const picked = () => PACKS.filter(p => state.packs.includes(p.id));
   function renderPacks() {
     $("#packs").innerHTML = PACKS.map(p => { const off = discountFor(p);
-      return `<label class="pack"><input type="radio" name="pack" value="${p.id}" ${state.pack === p.id ? "checked" : ""}>
+      return `<label class="pack"><input type="checkbox" name="pack" value="${p.id}" ${state.packs.includes(p.id) ? "checked" : ""}>
       <span><h3>${p.name}${p.popular ? '<span class="badge">Recommended</span>' : ""}${p.shopify ? '<span class="badge shopify">Shopify</span>' : ""}${p.monthly ? '<span class="badge">Monthly</span>' : ""}</h3><p>${p.desc}</p></span>
       <span class="price">${p.monthly ? money(p.price) + "<small>/month</small>" : off ? `<s>${money(p.price)}</s>${money(p.price - off)}` : money(p.price)}</span></label>`; }).join("");
   }
@@ -3094,7 +3099,16 @@ dialog.legal .legal-x { position: absolute; top: 0; right: 0; }
       <li><b>One person to call, no long contract.</b> Cancel any time with a month's notice.</li>
       <li><b>Recommend a business, get a month free.</b> When a business you send us goes live, your next month of hosting and care is on us.</li>
     </ul></details>`;
-  $("#packs").addEventListener("change", e => { state.pack = e.target.value; save(); quote(); });
+  $("#packs").addEventListener("change", e => {
+    const id = e.target.value, p = PACKS.find(x => x.id === id); if (!p) return;
+    let s = state.packs.filter(x => x !== id);
+    if (e.target.checked) { if (p.monthly) s = s.filter(x => !(PACKS.find(q => q.id === x) || {}).monthly); s.push(id); }  // one care plan at a time
+    if (!s.length) { e.target.checked = true; return; }  // keep at least one ticked
+    state.packs = PACKS.map(x => x.id).filter(x => s.includes(x));
+    state.pack = (picked().find(x => !x.monthly) || picked()[0]).id;
+    document.querySelectorAll('#packs input[name="pack"]').forEach(i => { i.checked = state.packs.includes(i.value); });
+    save(); quote();
+  });
   // The three dots under an add-on price show or hide what it includes (without ticking the box).
   $("#addons").addEventListener("click", e => {
     if (e.target.closest(".addon-info")) { e.preventDefault(); return; }
@@ -3131,17 +3145,24 @@ dialog.legal .legal-x { position: absolute; top: 0; right: 0; }
   }
   fetch("/api/public/pay-items").then(r => r.json()).then(d => { window.KX_PAY = d.items || []; quote(); }).catch(() => {});
   function quote() {
-    const p = PACKS.find(x => x.id === state.pack) || PACKS[1];
-    if (p.monthly) {  // site maintenance: a monthly price, any add-ons are one-off
+    const ps = picked(), builds = ps.filter(x => !x.monthly), plan = ps.find(x => x.monthly);
+    const careable = builds.some(x => CARE[x.id]);
+    { const box = $("#care") && $("#care").closest("label"); if (box) box.hidden = !!plan || !careable; }
+    const why = document.querySelector("#addons .care-why"); if (why) why.hidden = !!plan || !careable;
+    const monthly = plan ? plan.price : (state.care && careable ? carePrice() : 0);
+    const ql = $("#q-lines"); ql.dataset.monthly = monthly; ql.dataset.onlyMonthly = builds.length ? "" : "1";
+    { const box = document.querySelector('#addons input[data-a="logo"]'); if (box) box.closest("label").hidden = state.packs.includes("logo"); }  // no logo add-on when the logo is ticked
+    const addonLines = [];
+    ADDONS.forEach(a => { const q = state.addons[a.id]; if (q && !(a.id === "logo" && state.packs.includes("logo"))) addonLines.push([a.name + (a.per ? ` × ${q}` : ""), a.price * (a.per ? q : 1)]); });
+    if (!builds.length) {  // only a care plan: a monthly price, any add-ons are one-off
+      const p = plan;
       if ($("#q-pay")) $("#q-pay").hidden = true;
       if ($("#q-pay-full")) $("#q-pay-full").hidden = true;
       if ($("#q-pay-code")) $("#q-pay-code").hidden = true;
-      const extra = [];
-      ADDONS.forEach(a => { const q = state.addons[a.id]; if (q) extra.push([a.name + (a.per ? ` × ${q}` : ""), a.price * (a.per ? q : 1)]); });
-      const once = extra.reduce((t, [, v]) => t + v, 0);
+      const once = addonLines.reduce((t, [, v]) => t + v, 0);
       totalSuffix = "/month"; showTotal(p.price);
-      $("#q-lines").innerHTML = `<dt>${p.name}</dt><dd>${money(p.price)}/month</dd>` +
-        extra.map(([n, v]) => `<dt>${n} (one-off)</dt><dd>${money(v)}</dd>`).join("") +
+      ql.innerHTML = `<dt>${p.name}</dt><dd>${money(p.price)}/month</dd>` +
+        addonLines.map(([n, v]) => `<dt>${n} (one-off)</dt><dd>${money(v)}</dd>`).join("") +
         (once ? `<dt>Deposit for the one-off add-ons (50%)</dt><dd>${money(once / 2)}</dd>` : "") +
         `<dt>Contract</dt><dd>None: cancel any time</dd>`;
       $("#care-price").textContent = `${money(carePrice())}/mo`;
@@ -3152,22 +3173,24 @@ dialog.legal .legal-x { position: absolute; top: 0; right: 0; }
     }
     totalSuffix = "";
     if ($("#q-cta")) { $("#q-cta").textContent = "Add to my brief"; $("#q-cta").href = "#vision"; }
-    { const pay = $("#q-pay"), dep = (window.KX_PAY || []).find(i => i.id === p.id + "_deposit");  // owner, 30 Nov 2026
+    const one = builds.length === 1 ? builds[0] : null;  // card buttons only for a single choice; a mix is invoiced
+    { const pay = $("#q-pay"), dep = one && (window.KX_PAY || []).find(i => i.id === one.id + "_deposit");  // owner, 30 Nov 2026
       if (pay) { pay.hidden = !dep; if (dep) { pay.href = "/api/client/pay?item=" + dep.id; pay.textContent = "Pay the deposit by card (" + money(dep.amount / 100) + ")"; } } }
-    { const full = $("#q-pay-full"), it = (window.KX_PAY || []).find(i => i.id === p.id + "_full");
+    { const full = $("#q-pay-full"), it = one && (window.KX_PAY || []).find(i => i.id === one.id + "_full");
       if (full) { full.hidden = !it; if (it) { full.href = "/api/client/pay?item=" + it.id; full.textContent = "Pay in full by card (" + money(it.amount / 100) + ")"; } } }
-    { const code = $("#q-pay-code"); if (code) code.hidden = !(existingOff(p) && ($("#q-pay") && !$("#q-pay").hidden)); }  // 20% rebuild = Stripe code
-    const lines = [[p.name, p.price]];
-    if (discountFor(p)) lines.push([discountName(p), -discountFor(p)]);
-    ADDONS.forEach(a => { const q = state.addons[a.id]; if (q && a.id !== p.id) lines.push([a.name + (a.per ? ` × ${q}` : ""), a.price * (a.per ? q : 1)]); });
-    { const box = document.querySelector('#addons input[data-a="logo"]'); if (box) box.closest("label").hidden = p.id === "logo"; }  // no logo add-on on the logo choice
+    { const code = $("#q-pay-code"); if (code) code.hidden = !(one && existingOff(one) && ($("#q-pay") && !$("#q-pay").hidden)); }  // 20% rebuild = Stripe code
+    const lines = [];
+    builds.forEach(p => { lines.push([p.name, p.price]); if (discountFor(p)) lines.push([discountName(p), -discountFor(p)]); });
+    addonLines.forEach(l => lines.push(l));
     const total = lines.reduce((s, [, v]) => s + v, 0);
     showTotal(total);
-    $("#q-lines").innerHTML = lines.map(([n, v]) => `<dt>${n}</dt><dd>${v < 0 ? "\u2212" + money(-v) : money(v)}</dd>`).join("") +
-      (state.existing && !existingOff(p) ? `<dt>Existing website discount</dt><dd>Business or Shop only</dd>` : "") +
-      `<dt>Deposit to start (50%)</dt><dd>${money(total / 2)}</dd>` + (state.care && p.id !== "logo" ? `<dt>Hosting and care (monthly, from go-live)</dt><dd>${money(carePrice())}/month</dd>` : "");
+    ql.innerHTML = lines.map(([n, v]) => `<dt>${n}</dt><dd>${v < 0 ? "−" + money(-v) : money(v)}</dd>`).join("") +
+      (state.existing && !builds.some(existingOff) ? `<dt>Existing website discount</dt><dd>Business or Shop only</dd>` : "") +
+      `<dt>Deposit to start (50%)</dt><dd>${money(total / 2)}</dd>` +
+      (monthly ? `<dt>${plan ? plan.name : "Hosting and care"} (monthly, from go-live)</dt><dd>${money(monthly)}/month</dd>` : "");
     $("#care-price").textContent = `${money(carePrice())}/mo`;
-    $("#q-time").textContent = p.weeks ? "Ready in " + p.weeks + " from your go-ahead" : "";
+    const slow = builds.filter(p => p.weeks).sort((a, b) => parseInt(b.weeks.split(" to ")[1]) - parseInt(a.weeks.split(" to ")[1]))[0];
+    $("#q-time").textContent = slow ? "Ready in " + slow.weeks + " from your go-ahead" : "";
     state.total = total; summary();
   }
 
@@ -3177,10 +3200,11 @@ dialog.legal .legal-x { position: absolute; top: 0; right: 0; }
     $("#s-style").textContent = style.name;
     ["#s1", "#s2", "#s3"].forEach((s, i) => $(s).style.background = state.c[i]);
     $("#s-tpl").textContent = (TEMPLATES.find(t => t.id === state.tpl) || TEMPLATES[0]).name;
-    $("#s-pack").textContent = (PACKS.find(p => p.id === state.pack) || PACKS[1]).name;
-    const pk = PACKS.find(p => p.id === state.pack) || PACKS[1];
-    $("#s-total").textContent = pk.monthly ? money(pk.price) + "/month" :
-      money(state.total || 895) + (state.care && pk.id !== "logo" ? ` + ${money(carePrice())}/month` : "") + (discountFor(pk) ? ` (${discountShort(pk)})` : "");
+    const ps = picked(), builds = ps.filter(p => !p.monthly), plan = ps.find(p => p.monthly);
+    $("#s-pack").textContent = ps.map(p => p.name).join(" + ") || "Business website";
+    const mon = plan ? plan.price : (state.care && builds.some(p => CARE[p.id]) ? carePrice() : 0);
+    $("#s-total").textContent = !builds.length ? money(plan.price) + "/month" :
+      money(state.total || 895) + (mon ? ` + ${money(mon)}/month` : "") + (builds.some(discountFor) ? ` (${discountShort()})` : "");
   }
   const draft = store.get("brief") || {};
   ["name", "biz", "email", "phone", "what", "current", "look", "like", "ref", "when"].forEach(k => {
@@ -3987,8 +4011,10 @@ html.kw-fx .kE-pay{display:grid;gap:8px;border-top:1px solid color-mix(in srgb,v
   const gbp = n => window.kxMoney ? window.kxMoney(n) : "£" + n;
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const careOf = p => ({ starter: 20, business: 25, shop: 30, shopify_redesign: 25, shopify_setup: 30 })[p] || 25;
-  const packId = () => { const r = q1('#packs input[name="pack"]:checked'); return r ? r.value : "business"; };
-  const isMonthly = () => packId().indexOf("maint_") === 0;
+  const packIds = () => qa('#packs input[name="pack"]:checked').map(r => r.value);
+  const packId = () => { const ids = packIds(); return ids.find(id => id.indexOf("maint_") !== 0) || ids[0] || "business"; };
+  const isMonthly = () => ((q1("#q-lines") || {}).dataset || {}).onlyMonthly === "1";
+  const monthlyNow = () => +(((q1("#q-lines") || {}).dataset || {}).monthly || 0);
   const qLines = () => {
     const out = [];
     for (const dt of qa("#q-lines dt")) {
@@ -4072,8 +4098,8 @@ html.kw-fx .kE-pay{display:grid;gap:8px;border-top:1px solid color-mix(in srgb,v
   time.innerHTML = `<span class="t">How long each package takes, from your go-ahead</span>${PT.map(([id, n, a, b]) => `<button type="button" data-pk="${id}" aria-label="${n}: ${a} to ${b} weeks. Choose this package"><span>${n}</span><span class="track"><span class="seg" style="left:${a / 6 * 100}%;width:${(b - a) / 6 * 100}%"><span>${a}–${b} wk</span></span></span></button>`).join("")}
     <div class="axis" aria-hidden="true"><span></span><div><span>0</span><span>2</span><span>4</span><span>6 weeks</span></div></div>`;
   if (packsEl) packsEl.after(time);
-  time.addEventListener("click", e => { const b = e.target.closest("[data-pk]"); if (!b) return; const r = q1(`#packs input[value="${b.dataset.pk}"]`); if (r && !r.checked) r.click(); });
-  function drawTime() { const id = packId(); time.querySelectorAll("[data-pk]").forEach(b => { b.classList.toggle("sel", b.dataset.pk === id); b.setAttribute("aria-pressed", String(b.dataset.pk === id)); }); }
+  time.addEventListener("click", e => { const b = e.target.closest("[data-pk]"); if (!b) return; const r = q1(`#packs input[value="${b.dataset.pk}"]`); if (r) r.click(); });
+  function drawTime() { const ids = packIds(); time.querySelectorAll("[data-pk]").forEach(b => { const on = ids.includes(b.dataset.pk); b.classList.toggle("sel", on); b.setAttribute("aria-pressed", String(on)); }); }
   refreshQuote.push(drawTime);
 
   /* how you pay */
@@ -4084,7 +4110,7 @@ html.kw-fx .kE-pay{display:grid;gap:8px;border-top:1px solid color-mix(in srgb,v
       const lines = qLines(), m = (lines[0] || [, 0])[1], once = lines.slice(1).reduce((s, [, v]) => s + v, 0);
       pay.innerHTML = `<span class="t">How you pay</span>
       <span class="care kE-monthly"><b style="font:inherit;font-weight:700;color:inherit">${money(m)} a month, starts when you sign up, cancel any time.</b> Taken from your card on the same date each month.</span>` +
-      (packId() === "maint_starter" ? `<span class="care"><b style="font:inherit;font-weight:700;color:inherit">Please note:</b> this £20 plan is only for one-page websites. If your website has more than one page, don't sign up to the £20 a month plan: pick the one that suits your website (Business £25 for up to 5 pages, or 5+ pages £30).</span>` : "") +
+      (packIds().includes("maint_starter") ? `<span class="care"><b style="font:inherit;font-weight:700;color:inherit">Please note:</b> this £20 plan is only for one-page websites. If your website has more than one page, don't sign up to the £20 a month plan: pick the one that suits your website (Business £25 for up to 5 pages, or 5+ pages £30).</span>` : "") +
       (once ? `<span class="care">Your add-ons are a one-off ${money(once)}: half to start, half when they're done.</span>` : "");
       if (rm()) pay.classList.add("in"); else { pay.classList.remove("in"); requestAnimationFrame(() => requestAnimationFrame(() => pay.classList.add("in"))); }
       return;
@@ -4093,7 +4119,8 @@ html.kw-fx .kE-pay{display:grid;gap:8px;border-top:1px solid color-mix(in srgb,v
     pay.innerHTML = `<span class="t">How you pay</span><div class="split" aria-hidden="true"><b></b><b></b></div>
       <div class="lbl"><div><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2" y="3" width="12" height="11" rx="2"/><path d="M2 6.5h12M5.5 1.5v3M10.5 1.5v3"/></svg><div><strong>${money(half)}</strong><span>to book your start date</span></div></div>
       <div><div><strong>${money(t - half)}</strong><span>when your site goes live</span></div><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.5c2.5 1.6 3.6 4.3 3.2 7.6L8 12.5 4.8 9.1C4.4 5.8 5.5 3.1 8 1.5Z"/><circle cx="8" cy="6" r="1.3"/><path d="M5 10.5 3 12.8l2.6-.2M11 10.5l2 2.3-2.6-.2"/></svg></div></div>
-      ${care && packId() !== "logo" ? `<span class="care">Then ${gbp(careOf(packId()))} a month for hosting and care, from go-live.</span>` : ""}`;
+      ${monthlyNow() ? `<span class="care">Then ${gbp(monthlyNow())} a month for hosting and care, from go-live.</span>` : ""}
+      ${packIds().includes("maint_starter") ? `<span class="care"><b style="font:inherit;font-weight:700;color:inherit">Please note:</b> the £20 care plan is only for one-page websites. If your website has more than one page, pick the care plan that suits it (£25 for up to 5 pages, or £30 for more than 5).</span>` : ""}`;
     if (rm()) pay.classList.add("in"); else { pay.classList.remove("in"); requestAnimationFrame(() => requestAnimationFrame(() => pay.classList.add("in"))); }
   }
   refreshQuote.push(drawPay);
