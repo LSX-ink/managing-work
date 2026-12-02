@@ -1499,11 +1499,11 @@ dialog.legal .legal-x { position: absolute; top: 0; right: 0; }
 <section id="changes" aria-labelledby="changes-title">
   <div class="wrap">
     <div class="head"><h2 id="changes-title">Want only a few changes to your website?</h2>
-      <p class="speed-badge" id="speed-badge"><span aria-hidden="true">⏱</span> Changes made within 2 hours, with a preview first</p>
+      <p class="speed-badge" id="speed-badge"><span aria-hidden="true">⏱</span> Small changes guaranteed live in under 2 hours, with a preview first</p>
       <script>/* owner, 30 Nov 2026: our real average on recent changes, once there are at least 3 */
       fetch("/api/public/change-speed").then(r => r.json()).then(d => { if (d.averageMinutes != null) {
         const m = d.averageMinutes, t = m < 60 ? m + " minutes" : Math.floor(m / 60) + "h " + (m % 60) + "m";
-        document.getElementById("speed-badge").lastChild.textContent = " Changes made within 2 hours: our average on the last " + d.count + " was " + t; } }).catch(() => {});</script>
+        document.getElementById("speed-badge").lastChild.textContent = " Small changes guaranteed in under 2 hours: our average on the last " + d.count + " was " + t; } }).catch(() => {});</script>
       <style>.speed-badge{display:inline-flex;gap:8px;align-items:center;padding:8px 14px;border-radius:999px;background:rgba(120,120,255,.14);font-weight:600;margin:6px 0 10px}</style>
       <p class="lede">Already have a website? Join our hosting and care plan and we'll make your changes for you: new wording, design tweaks and new pictures, all done professionally. £20 a month if your website is a single page, £25 for up to 5 pages, £30 for more than 5 pages.</p></div>
     <div class="account">
@@ -3045,9 +3045,9 @@ dialog.legal .legal-x { position: absolute; top: 0; right: 0; }
     // owner, 30 Nov 2026: "add logo design into the pay area rather than an add on": a choice of its own, payable by card
     { id: "logo", name: "Logo design", price: 150, desc: "A simple, professional logo in your colours. You get two first ideas, two rounds of changes, and files ready for your website, social media and print." },
     // Site maintenance, monthly (owner, 30 Nov 2026): starter one-page £20, business 1 to 5 pages £25, more than 5 pages £30
-    { id: "maint_starter", name: "Site maintenance: Starter", price: 20, monthly: true, desc: "For one-page websites. Hosting, security, backups and the changes you ask for, made within 2 hours with a preview first." },
-    { id: "maint_business", name: "Site maintenance: Business", price: 25, monthly: true, desc: "For websites of 1 to 5 pages. Hosting, security, backups and the changes you ask for, made within 2 hours with a preview first." },
-    { id: "maint_large", name: "Site maintenance: 5+ pages", price: 30, monthly: true, desc: "For websites of more than 5 pages. Hosting, security, backups and the changes you ask for, made within 2 hours with a preview first." },
+    { id: "maint_starter", name: "Site maintenance: Starter", price: 20, monthly: true, desc: "For one-page websites. Hosting, security, backups and small changes guaranteed live in under 2 hours, with a preview first." },
+    { id: "maint_business", name: "Site maintenance: Business", price: 25, monthly: true, desc: "For websites of 1 to 5 pages. Hosting, security, backups and small changes guaranteed live in under 2 hours, with a preview first." },
+    { id: "maint_large", name: "Site maintenance: 5+ pages", price: 30, monthly: true, desc: "For websites of more than 5 pages. Hosting, security, backups and small changes guaranteed live in under 2 hours, with a preview first." },
   ];
   const ADDONS = [
     // owner, 30 Nov 2026: "keep logo design as an add-on for website buyers" (it's also a choice of its own above)
