@@ -1372,3 +1372,29 @@ def test_reminders_for_today_or_tomorrow_and_clearing_them(tmp_path):
     assert _reminders_by_day("delete all my reminders", en, morning) == "You haven't got any reminders to cancel."
     assert _reminders_by_day("what reminders do I have?", en, morning) is None  # the full list answers that
     assert instant_answer("what reminders have I got tomorrow?", en) is not None
+
+
+def test_moving_a_reminder_to_a_new_time_or_by_an_amount(tmp_path):
+    import datetime as dt
+    import reminders
+    from brain import _move_reminder, instant_answer, tidy_request
+    en = Settings(speech_lang="en-GB", memory_dir=str(tmp_path))
+    now = dt.datetime(2026, 11, 30, 15, 0)
+    for at, text in (("2026-11-30 19:30", "put the bins out"), ("2026-12-01 09:00", "ring the dentist"),
+                     ("2026-12-01 06:00", "Your alarm"), ("2026-11-30 17:00", "check the oven")):
+        reminders.add(en, at, text, now=now)
+    at = lambda words: next(r["at"] for r in reminders.load(en) if words in r["text"])
+    assert _move_reminder("move my reminder about the bins to 8 pm", en, now) == "Moved it to today at 20:00: put the bins out."
+    assert at("bins") == "2026-11-30 20:00"
+    assert _move_reminder("change the dentist reminder to tomorrow at 10:30 am", en, now) == "Moved it to tomorrow at 10:30: ring the dentist."
+    assert _move_reminder("push my reminder about the oven back 10 minutes", en, now) == "Moved it to today at 17:10: check the oven."
+    assert _move_reminder("bring the oven reminder forward an hour", en, now) == "Moved it to today at 16:10: check the oven."
+    assert _move_reminder("move the bins reminder to 9", en, now) == "Moved it to today at 21:00: put the bins out."
+    assert _move_reminder("move the bins reminder to tomorrow", en, now) == "Moved it to tomorrow at 21:00: put the bins out."
+    assert _move_reminder("push the oven reminder back by half an hour", en, now) == "Moved it to today at 16:40: check the oven."
+    assert _move_reminder("bring the oven reminder forward 5 hours", en, now) == "That time has already passed, so I've left it as it was."
+    assert _move_reminder("move my reminder about the cat to 8 pm", en, now) == "I can't find a reminder about the cat."
+    assert _move_reminder("move the alarm reminder to 7 am", en, now) == "I can't find a reminder about alarm."
+    assert at("alarm") == "2026-12-01 06:00"  # alarms are never moved by this
+    assert _move_reminder("move the car to the garage", en, now) is None
+    assert instant_answer(tidy_request("Alfred, could you push my reminder about the bins back an hour?"), en) is not None
