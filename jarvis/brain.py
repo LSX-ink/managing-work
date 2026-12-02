@@ -534,11 +534,79 @@ def _reminders_by_day(said: str, settings: Settings, now: dt.datetime | None = N
     return f"{len(hits)} reminder{'s' if len(hits) != 1 else ''}{when}: " + "; ".join(said_ones) + "."
 
 
+_WHICH_REMINDER = r"(?:my |the )?(?:reminder (?:about|to|for) (?P<w1>.+?)|(?P<w2>[a-z' ]+?) reminder)"
+_MOVE_TO = re.compile(_NAME + r"(?:move|change|put|switch|reschedule|make) " + _WHICH_REMINDER +
+                      r" (?:to|for|till|until) (?:(?P<day>today|tonight|tomorrow)(?: at)? ?)?(?:(?P<h>\d{1,2})(?:[:.](?P<m>\d{2}))? ?(?P<ap>a\.?m\.?|p\.?m\.?)?)?(?: (?P<day2>today|tonight|tomorrow))?" + _END, re.I)
+_MOVE_BY = re.compile(_NAME + r"(?:(?P<dir>push|put|move|bring|knock) " + _WHICH_REMINDER +
+                      r" (?P<way>back|forward|later|earlier)(?: by)? (?P<n>\d+|a|an|one|half an?) (?P<unit>minutes?|mins?|hours?|days?)" +
+                      r"|(?P<dir2>push|put|move) " + _WHICH_REMINDER.replace("w1", "w3").replace("w2", "w4") +
+                      r" (?P<way2>back|forward) (?P<n2>\d+|a|an|one|half an?) (?P<unit2>minutes?|mins?|hours?|days?))" + _END, re.I)
+_FILLER_WORDS = {"the", "my", "a", "an", "to", "about", "for"}
+
+
+def _move_reminder(said: str, settings: Settings, now: dt.datetime | None = None) -> str | None:
+    """'Move my reminder about the bins to 8 pm', 'change the dentist reminder to tomorrow',
+    'push my reminder about the oven back 10 minutes', 'bring the bins reminder forward an hour'.
+    Alarms keep their own commands; a repeating reminder keeps repeating from its new time."""
+    to, by = _MOVE_TO.match(said), _MOVE_BY.match(said)
+    m = to or by
+    if not m:
+        return None
+    if to and not (to["h"] or to["day"] or to["day2"]):
+        return None
+    words = next(g for g in (m.groupdict().get(k) for k in ("w1", "w2", "w3", "w4")) if g)
+    wanted = [w for w in re.findall(r"\w+", words.lower()) if w not in _FILLER_WORDS]
+    found = reminders.load(settings)
+    hits = [r for r in found if not r["text"].startswith(ALARM) and wanted and all(w in r["text"].lower() for w in wanted)]
+    if not hits:
+        return f"I can't find a reminder about {words.strip()}."
+    if len(hits) > 1:
+        return "More than one reminder matches that: " + "; ".join(r["text"] for r in hits) + ". Say a bit more of it."
+    hit = hits[0]
+    now = (now or dt.datetime.now()).replace(second=0, microsecond=0)
+    old = reminders.parse_when(hit["at"])
+    if to:
+        day = (to["day"] or to["day2"] or "").lower()
+        at = old
+        if day:
+            at = dt.datetime.combine(now.date() + dt.timedelta(days=1 if day == "tomorrow" else 0), old.time())
+        if to["h"]:
+            hour, minute = int(to["h"]), int(to["m"] or 0)
+            if hour > 23 or minute > 59 or (to["ap"] and not 1 <= hour <= 12):
+                return "That isn't a time I recognise."
+            if to["ap"]:
+                hour = hour % 12 + (12 if to["ap"].lower().startswith("p") else 0)
+            elif day == "tonight" and hour < 12:
+                hour += 12
+            base = at if day else old
+            at = base.replace(hour=hour, minute=minute)
+            if not day and not to["ap"] and hour <= 12 and at <= now:
+                at += dt.timedelta(hours=12)  # "move it to 8" said at 3 pm means 8 tonight
+            if not day and at <= now:
+                at += dt.timedelta(days=1)
+    else:
+        n = (by["n"] or by["n2"]).lower()
+        unit = (by["unit"] or by["unit2"]).lower()
+        way = (by["way"] or by["way2"]).lower()
+        amount = 0.5 if n.startswith("half") else 1 if not n.isdigit() else int(n)
+        step = dt.timedelta(days=amount) if unit.startswith("d") else dt.timedelta(hours=amount) if unit.startswith("h") else dt.timedelta(minutes=amount)
+        at = old - step if way in ("forward", "earlier") else old + step
+    if at <= now:
+        return "That time has already passed, so I've left it as it was."
+    if at > now + dt.timedelta(days=366):
+        return "Reminders can be up to a year ahead."
+    hit["at"] = at.strftime("%Y-%m-%d %H:%M")
+    reminders.save(settings, found)
+    return f"Moved it to {reminders.spoken_time(at, now)}: {hit['text']}."
+
+
 def _more_reminders(said: str, settings: Settings) -> str | None:
     """'Remind me at 7 pm to call Mum', 'remind me on Friday at 9 am to pay rent', 'remind me in 3 days to…',
     'what's my next reminder?', 'what reminders do I have?' and 'cancel the reminder about the bins'."""
     if (found := _reminders_by_day(said, settings)) is not None:
         return found
+    if (moved := _move_reminder(said, settings)) is not None:
+        return moved
     if m := _REMIND_AT.match(said):
         return _clock_reminder(m, settings)
     if m := _REMIND_DAYS.match(spoken_numbers(said)):
