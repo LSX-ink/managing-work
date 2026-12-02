@@ -659,3 +659,10 @@ def test_tidy_deletes_shorts_and_thumbnails_after_24_hours_only(tmp_path):
     for rel, gone in files.items():
         assert (od / rel).exists() != gone, rel
     assert fresh.exists()
+
+
+def test_star_thank_you_has_the_google_review_link():
+    from hq.agents import GOOGLE_REVIEW_LINK, review_request
+    subject, body = review_request("Motso Smith", "Business website")
+    assert GOOGLE_REVIEW_LINK == "https://g.page/r/CQ-BeXIc0BHTEBM/review" and GOOGLE_REVIEW_LINK in body
+    assert body.startswith("Hi Motso,") and "Kinetic Web Designs" in body

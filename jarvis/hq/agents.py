@@ -658,14 +658,18 @@ async def client_care(ctx: Ctx) -> str:
     return f"{len(notes)} change-request alerts" if notes else "no change requests need you"
 
 
+# Owner, 2 Dec 2026: Kinetic's verified Google Business Profile; its review link goes on the website, Bark and here.
+GOOGLE_REVIEW_LINK = "https://g.page/r/CQ-BeXIc0BHTEBM/review"
+
+
 def review_request(name: str, item: str) -> tuple[str, str]:
     """Star: the thank-you and review request a client gets once their work is paid off. The owner sends it."""
     first = name.split()[0] if name and name.split() else ""
     return ("Thank you, and a quick favour", "\n".join([
         f"Hi{' ' + first if first else ''},", "",
         f"Thank you for choosing us for your {item[:1].lower() + item[1:]}. It was a pleasure working with you.", "",
-        "If you're happy with it, would you reply with a sentence or two about working with us? With your OK we'd "
-        "like to show it on our website.", "",
+        "If you're happy with it, would you leave us a quick Google review? It takes a minute and helps other "
+        f"small businesses find us: {GOOGLE_REVIEW_LINK}", "",
         "Whatever you'd like changed later, send it from your account: https://kineticwebdesigns.co.uk/account/", "",
         "Thanks,", "Kinetic Web Designs", "https://kineticwebdesigns.co.uk"]))
 
