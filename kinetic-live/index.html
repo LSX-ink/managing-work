@@ -3052,7 +3052,10 @@ dialog.legal .legal-x { position: absolute; top: 0; right: 0; }
     { id: "maint_large", name: "Site maintenance: 5+ pages", price: 30, monthly: true, desc: "For websites of more than 5 pages. Hosting, security, backups and small changes guaranteed live in under 2 hours, with a preview first." },
   ];
   const ADDONS = [
-    // owner, 2 Dec 2026: the logo is one tick box in the list above, ticked on its own or with a website, so no logo add-on here
+    // owner, 2 Dec 2026: "two, one as the singular and one as a add on": Logo design is in the list above (to buy on its own)
+    // AND here as an add-on to a website. Only one is ever charged: the add-on hides while the logo above is ticked.
+    { id: "logo", name: "Logo design", price: 150,
+      info: "A simple, professional logo in your colours. You get two first ideas, two rounds of changes, and files ready for your website, social media and print." },
     { id: "copy", name: "Copywriting, per page", price: 60, per: "pages",
       info: "We write the words for one page of your site after a short chat with you. Clear, friendly, and written so Google understands what you do." },
     { id: "booking", name: "Online booking", price: 200,
@@ -3072,7 +3075,6 @@ dialog.legal .legal-x { position: absolute; top: 0; right: 0; }
   const discountName = () => "Existing website discount (20%)";
   const discountShort = () => "20% off";
   if (!Array.isArray(state.packs) || !state.packs.length) state.packs = [state.pack || "business"];
-  if (state.addons && state.addons.logo) { if (!state.packs.includes("logo")) state.packs.push("logo"); delete state.addons.logo; }  // the old logo add-on is now the logo tick box
   state.packs = PACKS.map(p => p.id).filter(id => state.packs.includes(id));
   if (!state.packs.length) state.packs = ["business"];
   if (state.packs.some(id => id.indexOf("maint_") === 0)) { state.care = true; state.packs = state.packs.filter(id => id.indexOf("maint_") !== 0); if (!state.packs.length) state.packs = ["business"]; }
@@ -3155,13 +3157,15 @@ dialog.legal .legal-x { position: absolute; top: 0; right: 0; }
     // owner, 2 Dec 2026: one website, one care plan, any extras and the logo, all in one card checkout.
     // Today: half the website + the logo and extras in full. The other half when the website is done.
     // The care plan starts at go-live (today if there is no website). Prices are checked again on the server (functions/_lib/cart.js).
-    const ps = picked(), site = ps.find(x => CARE[x.id]), logo = ps.find(x => x.id === "logo"), plan = ps.find(x => x.monthly);
+    const ps = picked(), site = ps.find(x => CARE[x.id]), plan = ps.find(x => x.monthly);
+    const logo = ps.find(x => x.id === "logo") || (state.addons.logo ? PACKS.find(x => x.id === "logo") : null);  // the list pick or the add-on, never both
+    { const box = document.querySelector('#addons input[data-a="logo"]'); if (box) box.closest("label").hidden = state.packs.includes("logo"); }
     { const box = $("#care") && $("#care").closest("label"); if (box) box.hidden = !!plan || !site; }
     const why = document.querySelector("#addons .care-why"); if (why) why.hidden = !!plan || !site;
     const planKey = plan ? PLAN_OF[plan.id] : (state.care && site ? PLAN_FOR[site.id] : "");
     const monthly = plan ? plan.price : (planKey ? CARE[site.id] : 0);
     const extras = [];
-    ADDONS.forEach(a => { const q = state.addons[a.id]; if (q) extras.push({ id: a.id, qty: a.per ? q : 1, name: a.name + (a.per ? ` × ${q}` : ""), v: a.price * (a.per ? q : 1) }); });
+    ADDONS.forEach(a => { const q = state.addons[a.id]; if (q && a.id !== "logo") extras.push({ id: a.id, qty: a.per ? q : 1, name: a.name + (a.per ? ` × ${q}` : ""), v: a.price * (a.per ? q : 1) }); });
     const off = site ? discountFor(site) : 0, sitePrice = site ? site.price - off : 0;
     const deposit = sitePrice / 2, extrasTotal = (logo ? logo.price : 0) + extras.reduce((t, x) => t + x.v, 0);
     const today = deposit + extrasTotal, later = sitePrice - deposit, oneOff = sitePrice + extrasTotal;
