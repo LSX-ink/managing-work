@@ -3075,7 +3075,11 @@ dialog.legal .legal-x { position: absolute; top: 0; right: 0; }
   if (state.addons && state.addons.logo) { if (!state.packs.includes("logo")) state.packs.push("logo"); delete state.addons.logo; }  // the old logo add-on is now the logo tick box
   state.packs = PACKS.map(p => p.id).filter(id => state.packs.includes(id));
   if (!state.packs.length) state.packs = ["business"];
+  { const w = state.packs.filter(id => CARE[id]), m = state.packs.filter(id => id.indexOf("maint_") === 0);  // older saves could hold two
+    state.packs = state.packs.filter(id => (!CARE[id] || id === w[0]) && (id.indexOf("maint_") !== 0 || id === m[0])); }
   const picked = () => PACKS.filter(p => state.packs.includes(p.id));
+  const PLAN_OF = { maint_starter: "single", maint_business: "five", maint_large: "more" };
+  const PLAN_FOR = { starter: "single", business: "five", shop: "more", shopify_redesign: "five", shopify_setup: "more" };
   function renderPacks() {
     $("#packs").innerHTML = PACKS.map(p => { const off = discountFor(p);
       return `<label class="pack"><input type="checkbox" name="pack" value="${p.id}" ${state.packs.includes(p.id) ? "checked" : ""}>
@@ -3101,7 +3105,8 @@ dialog.legal .legal-x { position: absolute; top: 0; right: 0; }
   $("#packs").addEventListener("change", e => {
     const id = e.target.value, p = PACKS.find(x => x.id === id); if (!p) return;
     let s = state.packs.filter(x => x !== id);
-    if (e.target.checked) { if (p.monthly) s = s.filter(x => !(PACKS.find(q => q.id === x) || {}).monthly); s.push(id); }  // one care plan at a time
+    const kind = x => { const q = PACKS.find(y => y.id === x) || {}; return q.monthly ? "plan" : q.id === "logo" ? "logo" : "website"; };
+    if (e.target.checked) { s = s.filter(x => kind(x) !== kind(id)); s.push(id); }  // owner, 2 Dec 2026: one website, one care plan, the logo on its own
     if (!s.length) { e.target.checked = true; return; }  // keep at least one ticked
     state.packs = PACKS.map(x => x.id).filter(x => s.includes(x));
     state.pack = (picked().find(x => !x.monthly) || picked()[0]).id;
@@ -3142,55 +3147,63 @@ dialog.legal .legal-x { position: absolute; top: 0; right: 0; }
     requestAnimationFrame(step);
     setTimeout(() => { if (shownTotal === t) el.textContent = money(t); }, 400);  // lands on the exact total even if animation is paused
   }
-  fetch("/api/public/pay-items").then(r => r.json()).then(d => { window.KX_PAY = d.items || []; quote(); }).catch(() => {});
+  fetch("/api/public/pay-items").then(r => r.json()).then(d => { window.KX_PAY = d.items || []; window.KX_CHECKOUT = !!d.checkout; quote(); }).catch(() => {});
+  if (/[?&]checkout=error/.test(location.search) && $("#q-pay-code")) { const n = $("#q-pay-code"); setTimeout(() => { n.hidden = false; n.textContent = "Sorry, the card payment page didn't open. Please try again, or add it to your brief and we'll send you a payment link."; }, 1500); }
   function quote() {
-    const ps = picked(), builds = ps.filter(x => !x.monthly), plan = ps.find(x => x.monthly);
-    const careable = builds.some(x => CARE[x.id]);
-    { const box = $("#care") && $("#care").closest("label"); if (box) box.hidden = !!plan || !careable; }
-    const why = document.querySelector("#addons .care-why"); if (why) why.hidden = !!plan || !careable;
-    const monthly = plan ? plan.price : (state.care && careable ? carePrice() : 0);
-    const ql = $("#q-lines"); ql.dataset.monthly = monthly; ql.dataset.onlyMonthly = builds.length ? "" : "1";
-    { const box = document.querySelector('#addons input[data-a="logo"]'); if (box) box.closest("label").hidden = state.packs.includes("logo"); }  // no logo add-on when the logo is ticked
-    const addonLines = [];
-    ADDONS.forEach(a => { const q = state.addons[a.id]; if (q && !(a.id === "logo" && state.packs.includes("logo"))) addonLines.push([a.name + (a.per ? ` × ${q}` : ""), a.price * (a.per ? q : 1)]); });
-    if (!builds.length) {  // only a care plan: a monthly price, any add-ons are one-off
-      const p = plan;
-      if ($("#q-pay")) $("#q-pay").hidden = true;
-      if ($("#q-pay-full")) $("#q-pay-full").hidden = true;
-      if ($("#q-pay-code")) $("#q-pay-code").hidden = true;
-      const once = addonLines.reduce((t, [, v]) => t + v, 0);
-      totalSuffix = "/month"; showTotal(p.price);
-      ql.innerHTML = `<dt>${p.name}</dt><dd>${money(p.price)}/month</dd>` +
-        addonLines.map(([n, v]) => `<dt>${n} (one-off)</dt><dd>${money(v)}</dd>`).join("") +
-        (once ? `<dt>Deposit for the one-off add-ons (50%)</dt><dd>${money(once / 2)}</dd>` : "") +
-        `<dt>Contract</dt><dd>None: cancel any time</dd>`;
-      $("#care-price").textContent = `${money(carePrice())}/mo`;
-      $("#q-time").textContent = "";  // owner, 2 Dec 2026: the "How you pay" line says it once
-      const cta = $("#q-cta"); cta.textContent = "Sign up for " + money(p.price) + " a month";
-      cta.href = "/api/client/buy?plan=" + ({ maint_starter: "single", maint_business: "five", maint_large: "more" }[p.id]);
-      state.total = p.price; summary(); return;
-    }
-    totalSuffix = "";
-    if ($("#q-cta")) { $("#q-cta").textContent = "Add to my brief"; $("#q-cta").href = "#vision"; }
-    const one = builds.length === 1 ? builds[0] : null;  // card buttons only for a single choice; a mix is invoiced
-    { const pay = $("#q-pay"), dep = one && (window.KX_PAY || []).find(i => i.id === one.id + "_deposit");  // owner, 30 Nov 2026
-      if (pay) { pay.hidden = !dep; if (dep) { pay.href = "/api/client/pay?item=" + dep.id; pay.textContent = "Pay the deposit by card (" + money(dep.amount / 100) + ")"; } } }
-    { const full = $("#q-pay-full"), it = one && (window.KX_PAY || []).find(i => i.id === one.id + "_full");
-      if (full) { full.hidden = !it; if (it) { full.href = "/api/client/pay?item=" + it.id; full.textContent = "Pay in full by card (" + money(it.amount / 100) + ")"; } } }
-    { const code = $("#q-pay-code"); if (code) code.hidden = !(one && existingOff(one) && ($("#q-pay") && !$("#q-pay").hidden)); }  // 20% rebuild = Stripe code
+    // owner, 2 Dec 2026: one website, one care plan, any extras and the logo, all in one card checkout.
+    // Today: half the website + the logo and extras in full. The other half when the website is done.
+    // The care plan starts at go-live (today if there is no website). Prices are checked again on the server (functions/_lib/cart.js).
+    const ps = picked(), site = ps.find(x => CARE[x.id]), logo = ps.find(x => x.id === "logo"), plan = ps.find(x => x.monthly);
+    { const box = $("#care") && $("#care").closest("label"); if (box) box.hidden = !!plan || !site; }
+    const why = document.querySelector("#addons .care-why"); if (why) why.hidden = !!plan || !site;
+    const planKey = plan ? PLAN_OF[plan.id] : (state.care && site ? PLAN_FOR[site.id] : "");
+    const monthly = plan ? plan.price : (planKey ? CARE[site.id] : 0);
+    const extras = [];
+    ADDONS.forEach(a => { const q = state.addons[a.id]; if (q) extras.push({ id: a.id, qty: a.per ? q : 1, name: a.name + (a.per ? ` × ${q}` : ""), v: a.price * (a.per ? q : 1) }); });
+    const off = site ? discountFor(site) : 0, sitePrice = site ? site.price - off : 0;
+    const deposit = sitePrice / 2, extrasTotal = (logo ? logo.price : 0) + extras.reduce((t, x) => t + x.v, 0);
+    const today = deposit + extrasTotal, later = sitePrice - deposit, oneOff = sitePrice + extrasTotal;
+    const ql = $("#q-lines"); ql.dataset.monthly = monthly; ql.dataset.onlyMonthly = (site || logo || extras.length) ? "" : "1";
+    ql.dataset.today = today; ql.dataset.later = later;
     const lines = [];
-    builds.forEach(p => { lines.push([p.name, p.price]); if (discountFor(p)) lines.push([discountName(p), -discountFor(p)]); });
-    addonLines.forEach(l => lines.push(l));
-    const total = lines.reduce((s, [, v]) => s + v, 0);
-    showTotal(total);
-    ql.innerHTML = lines.map(([n, v]) => `<dt>${n}</dt><dd>${v < 0 ? "−" + money(-v) : money(v)}</dd>`).join("") +
-      (state.existing && !builds.some(existingOff) ? `<dt>Existing website discount</dt><dd>Business or Shop only</dd>` : "") +
-      `<dt>Deposit to start (50%)</dt><dd>${money(total / 2)}</dd>` +
-      (monthly ? `<dt>${plan ? plan.name : "Hosting and care"} (monthly, from go-live)</dt><dd>${money(monthly)}/month</dd>` : "");
+    if (site) { lines.push([site.name, money(site.price)]); if (off) lines.push([discountName(site), "−" + money(off)]); }
+    if (logo) lines.push([logo.name, money(logo.price)]);
+    extras.forEach(x => lines.push([x.name, money(x.v)]));
+    if (state.existing && site && !off) lines.push(["Existing website discount", "Business or Shop only"]);
+    if (oneOff) {
+      lines.push(["Pay today" + (site ? " (half the website" + (extrasTotal ? ", extras in full)" : ")") : ""), money(today)]);
+      if (later) lines.push(["When your website is done (the other half)", money(later)]);
+    }
+    if (monthly) lines.push([(plan ? plan.name : "Hosting and care") + (site ? " (monthly, from go-live)" : " (monthly, from today)"), money(monthly) + "/month"]);
+    if (!oneOff) lines.push(["Contract", "None: cancel any time"]);
+    ql.innerHTML = lines.map(([n, v]) => `<dt>${n}</dt><dd>${v}</dd>`).join("");
+    if (oneOff) { totalSuffix = ""; showTotal(oneOff); } else { totalSuffix = "/month"; showTotal(monthly); }
     $("#care-price").textContent = `${money(carePrice())}/mo`;
-    const slow = builds.filter(p => p.weeks).sort((a, b) => parseInt(b.weeks.split(" to ")[1]) - parseInt(a.weeks.split(" to ")[1]))[0];
-    $("#q-time").textContent = slow ? "Ready in " + slow.weeks + " from your go-ahead" : "";
-    state.total = total; summary();
+    $("#q-time").textContent = site && site.weeks ? "Ready in " + site.weeks + " from your go-ahead" : "";
+    // The card buttons
+    const cta = $("#q-cta"), pay = $("#q-pay"), full = $("#q-pay-full"), code = $("#q-pay-code");
+    [pay, full, code].forEach(b => { if (b) b.hidden = true; });
+    const qs = new URLSearchParams();
+    if (site) qs.set("w", site.id); if (logo) qs.set("logo", "1");
+    if (extras.length) qs.set("a", extras.map(x => x.id + ":" + x.qty).join(","));
+    if (planKey) qs.set("plan", planKey); if (off) qs.set("existing", "1");
+    if (window.KX_CHECKOUT && oneOff) {  // one checkout for everything
+      cta.textContent = "Pay " + money(today) + " now by card" + (monthly ? ", then " + money(monthly) + " a month" : "");
+      cta.href = "/api/client/checkout?" + qs.toString();
+      if (full) { full.hidden = false; full.textContent = "Add to my brief instead"; full.href = "#vision"; }
+    } else if (!oneOff) {  // only a care plan: its own monthly sign-up
+      cta.textContent = "Sign up for " + money(monthly) + " a month"; cta.href = "/api/client/buy?plan=" + planKey;
+    } else {
+      // Before the one checkout is switched on: card buttons when only one thing is being paid for
+      cta.textContent = "Add to my brief"; cta.href = "#vision";
+      const one = !extras.length && !monthly && ((site && !logo) ? site : (!site && logo) ? logo : null);
+      const dep = one && (window.KX_PAY || []).find(i => i.id === one.id + "_deposit");
+      const it = one && (window.KX_PAY || []).find(i => i.id === one.id + "_full");
+      if (pay && dep && one !== logo) { pay.hidden = false; pay.href = "/api/client/pay?item=" + dep.id; pay.textContent = "Pay the deposit by card (" + money(dep.amount / 100) + ")"; }
+      if (full && it) { full.hidden = false; full.href = "/api/client/pay?item=" + it.id; full.textContent = "Pay in full by card (" + money(it.amount / 100) + ")"; }
+      if (code) code.hidden = !(one && off && pay && !pay.hidden);  // 20% rebuild = Stripe code
+    }
+    state.total = oneOff; summary();
   }
 
   // ---------- brief ----------
@@ -3199,11 +3212,11 @@ dialog.legal .legal-x { position: absolute; top: 0; right: 0; }
     $("#s-style").textContent = style.name;
     ["#s1", "#s2", "#s3"].forEach((s, i) => $(s).style.background = state.c[i]);
     $("#s-tpl").textContent = (TEMPLATES.find(t => t.id === state.tpl) || TEMPLATES[0]).name;
-    const ps = picked(), builds = ps.filter(p => !p.monthly), plan = ps.find(p => p.monthly);
+    const ps = picked(), site = ps.find(p => CARE[p.id]);
     $("#s-pack").textContent = ps.map(p => p.name).join(" + ") || "Business website";
-    const mon = plan ? plan.price : (state.care && builds.some(p => CARE[p.id]) ? carePrice() : 0);
-    $("#s-total").textContent = !builds.length ? money(plan.price) + "/month" :
-      money(state.total || 895) + (mon ? ` + ${money(mon)}/month` : "") + (builds.some(discountFor) ? ` (${discountShort()})` : "");
+    const mon = +(($("#q-lines") || {}).dataset || {}).monthly || 0;
+    $("#s-total").textContent = !state.total ? money(mon) + "/month" :
+      money(state.total) + (mon ? ` + ${money(mon)}/month` : "") + (site && discountFor(site) ? ` (${discountShort()})` : "");
   }
   const draft = store.get("brief") || {};
   ["name", "biz", "email", "phone", "what", "current", "look", "like", "ref", "when"].forEach(k => {
@@ -4017,7 +4030,7 @@ html.kw-fx .kE-pay{display:grid;gap:8px;border-top:1px solid color-mix(in srgb,v
   const qLines = () => {
     const out = [];
     for (const dt of qa("#q-lines dt")) {
-      const name = dt.textContent.trim(); if (/^Deposit/.test(name) || /^Hosting/.test(name)) break;
+      const name = dt.textContent.trim(); if (/^(Deposit|Hosting|Pay today|When your|Site maintenance|Contract)/.test(name)) break;
       const raw = (dt.nextElementSibling || {}).textContent || "";
       const neg = /−|-/.test(raw), v = parseFloat(raw.replace(/[^0-9.]/g, ""));
       if (!isNaN(v)) out.push([name, neg ? -v : v]);
@@ -4106,19 +4119,18 @@ html.kw-fx .kE-pay{display:grid;gap:8px;border-top:1px solid color-mix(in srgb,v
   if (total) (donut || qlinesEl || total.lastChild).after(pay);
   function drawPay() {
     if (isMonthly()) {  // owner, 2 Dec 2026: a care plan alone is one monthly card payment: no one-off, no 50/50 split
-      const lines = qLines(), m = (lines[0] || [, 0])[1], once = lines.slice(1).reduce((s, [, v]) => s + v, 0);
+      const m = monthlyNow();
       pay.innerHTML = `<span class="t">How you pay</span>
       <span class="care kE-monthly"><b style="font:inherit;font-weight:700;color:inherit">${money(m)} a month, starts when you sign up, cancel any time.</b> Taken from your card on the same date each month.</span>` +
-      (packIds().includes("maint_starter") ? `<span class="care"><b style="font:inherit;font-weight:700;color:inherit">Please note:</b> this £20 plan is only for one-page websites. If your website has more than one page, don't sign up to the £20 a month plan: pick the one that suits your website (Business £25 for up to 5 pages, or 5+ pages £30).</span>` : "") +
-      (once ? `<span class="care">Your add-ons are a one-off ${money(once)}: half to start, half when they're done.</span>` : "");
+      (packIds().includes("maint_starter") ? `<span class="care"><b style="font:inherit;font-weight:700;color:inherit">Please note:</b> this £20 plan is only for one-page websites. If your website has more than one page, don't sign up to the £20 a month plan: pick the one that suits your website (Business £25 for up to 5 pages, or 5+ pages £30).</span>` : "");
       if (rm()) pay.classList.add("in"); else { pay.classList.remove("in"); requestAnimationFrame(() => requestAnimationFrame(() => pay.classList.add("in"))); }
       return;
     }
-    const t = qLines().reduce((s, [, v]) => s + v, 0), half = t / 2, care = (q1("#care") || {}).checked;
+    const ds = (q1("#q-lines") || {}).dataset || {}, half = +ds.today || 0, rest = +ds.later || 0;  // owner, 2 Dec 2026: today = half the website + extras in full
     pay.innerHTML = `<span class="t">How you pay</span><div class="split" aria-hidden="true"><b></b><b></b></div>
-      <div class="lbl"><div><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2" y="3" width="12" height="11" rx="2"/><path d="M2 6.5h12M5.5 1.5v3M10.5 1.5v3"/></svg><div><strong>${money(half)}</strong><span>to book your start date</span></div></div>
-      <div><div><strong>${money(t - half)}</strong><span>when your site goes live</span></div><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.5c2.5 1.6 3.6 4.3 3.2 7.6L8 12.5 4.8 9.1C4.4 5.8 5.5 3.1 8 1.5Z"/><circle cx="8" cy="6" r="1.3"/><path d="M5 10.5 3 12.8l2.6-.2M11 10.5l2 2.3-2.6-.2"/></svg></div></div>
-      ${monthlyNow() ? `<span class="care">Then ${gbp(monthlyNow())} a month for hosting and care, from go-live.</span>` : ""}
+      <div class="lbl"><div><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2" y="3" width="12" height="11" rx="2"/><path d="M2 6.5h12M5.5 1.5v3M10.5 1.5v3"/></svg><div><strong>${money(half)}</strong><span>${rest ? "today, to book your start date" : "today"}</span></div></div>
+      <div><div><strong>${money(rest)}</strong><span>${rest ? "when your site goes live" : "nothing more to pay later"}</span></div><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.5c2.5 1.6 3.6 4.3 3.2 7.6L8 12.5 4.8 9.1C4.4 5.8 5.5 3.1 8 1.5Z"/><circle cx="8" cy="6" r="1.3"/><path d="M5 10.5 3 12.8l2.6-.2M11 10.5l2 2.3-2.6-.2"/></svg></div></div>
+      ${monthlyNow() ? `<span class="care">${rest ? `Then ${gbp(monthlyNow())} a month for hosting and care, from go-live.` : `Plus ${gbp(monthlyNow())} a month for hosting and care, from today. Cancel any time.`}</span>` : ""}
       ${packIds().includes("maint_starter") ? `<span class="care"><b style="font:inherit;font-weight:700;color:inherit">Please note:</b> the £20 care plan is only for one-page websites. If your website has more than one page, pick the care plan that suits it (£25 for up to 5 pages, or £30 for more than 5).</span>` : ""}`;
     if (rm()) pay.classList.add("in"); else { pay.classList.remove("in"); requestAnimationFrame(() => requestAnimationFrame(() => pay.classList.add("in"))); }
   }
