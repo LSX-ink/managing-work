@@ -3075,13 +3075,15 @@ dialog.legal .legal-x { position: absolute; top: 0; right: 0; }
   if (state.addons && state.addons.logo) { if (!state.packs.includes("logo")) state.packs.push("logo"); delete state.addons.logo; }  // the old logo add-on is now the logo tick box
   state.packs = PACKS.map(p => p.id).filter(id => state.packs.includes(id));
   if (!state.packs.length) state.packs = ["business"];
+  if (state.packs.some(id => id.indexOf("maint_") === 0)) { state.care = true; state.packs = state.packs.filter(id => id.indexOf("maint_") !== 0); if (!state.packs.length) state.packs = ["business"]; }
   { const w = state.packs.filter(id => CARE[id]), m = state.packs.filter(id => id.indexOf("maint_") === 0);  // older saves could hold two
     state.packs = state.packs.filter(id => (!CARE[id] || id === w[0]) && (id.indexOf("maint_") !== 0 || id === m[0])); }
   const picked = () => PACKS.filter(p => state.packs.includes(p.id));
   const PLAN_OF = { maint_starter: "single", maint_business: "five", maint_large: "more" };
   const PLAN_FOR = { starter: "single", business: "five", shop: "more", shopify_redesign: "five", shopify_setup: "more" };
   function renderPacks() {
-    $("#packs").innerHTML = PACKS.map(p => { const off = discountFor(p);
+    // owner, 2 Dec 2026: "move the care back down to add on": care plans are the Hosting and care tick box, not a pick up here
+    $("#packs").innerHTML = PACKS.filter(p => !p.monthly).map(p => { const off = discountFor(p);
       return `<label class="pack"><input type="checkbox" name="pack" value="${p.id}" ${state.packs.includes(p.id) ? "checked" : ""}>
       <span><h3>${p.name}${p.popular ? '<span class="badge">Recommended</span>' : ""}${p.shopify ? '<span class="badge shopify">Shopify</span>' : ""}${p.monthly ? '<span class="badge">Monthly</span>' : ""}</h3><p>${p.desc}</p></span>
       <span class="price">${p.monthly ? money(p.price) + "<small>/month</small>" : off ? `<s>${money(p.price)}</s>${money(p.price - off)}` : money(p.price)}</span></label>`; }).join("");
