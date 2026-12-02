@@ -3988,6 +3988,7 @@ html.kw-fx .kE-pay{display:grid;gap:8px;border-top:1px solid color-mix(in srgb,v
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const careOf = p => ({ starter: 20, business: 25, shop: 30, shopify_redesign: 25, shopify_setup: 30 })[p] || 25;
   const packId = () => { const r = q1('#packs input[name="pack"]:checked'); return r ? r.value : "business"; };
+  const isMonthly = () => packId().indexOf("maint_") === 0;
   const qLines = () => {
     const out = [];
     for (const dt of qa("#q-lines dt")) {
@@ -4030,6 +4031,7 @@ html.kw-fx .kE-pay{display:grid;gap:8px;border-top:1px solid color-mix(in srgb,v
     });
     segEls.forEach((c, k) => { if (!seen.has(k)) { c.style.strokeDasharray = `0 ${CIRC}`; c.style.opacity = 0; setTimeout(() => { if (!seen.has(k) && segEls.get(k) === c && c.style.opacity === "0") { c.remove(); segEls.delete(k); } }, 650); } });
     donut.querySelector("strong").textContent = money(raw.reduce((s, [, v]) => s + v, 0));
+    donut.querySelector(".mid span").firstChild.textContent = isMonthly() ? "a month" : "one-off";  // owner, 2 Dec 2026
     donut.querySelector("ul").innerHTML = parts.map(([, n, v], i) => `<li><i style="background:var(--kd${i % 7})"></i><span title="${esc(n)}">${esc(n)}${i === 0 && disc ? " (after 20% off)" : ""}</span><em>${Math.round(v / sum * 100)}%</em></li>`).join("");
   }
   refreshQuote.push(drawDonut);
@@ -4078,6 +4080,15 @@ html.kw-fx .kE-pay{display:grid;gap:8px;border-top:1px solid color-mix(in srgb,v
   const pay = D.createElement("div"); pay.className = "kE-pay";
   if (total) (donut || qlinesEl || total.lastChild).after(pay);
   function drawPay() {
+    if (isMonthly()) {  // owner, 2 Dec 2026: maintenance is a monthly card payment, no deposit
+      const m = (qLines()[0] || [, 0])[1];
+      pay.innerHTML = `<span class="t">How you pay</span><div class="split" aria-hidden="true"><b></b><b></b></div>
+      <div class="lbl"><div><div><strong>${money(m)}</strong><span>today, when you sign up</span></div></div>
+      <div><div><strong>${money(m)}</strong><span>on the same date every month</span></div></div></div>
+      <span class="care">Taken from your card automatically each month. No contract: cancel any time from your plan page.</span>`;
+      if (rm()) pay.classList.add("in"); else { pay.classList.remove("in"); requestAnimationFrame(() => requestAnimationFrame(() => pay.classList.add("in"))); }
+      return;
+    }
     const t = qLines().reduce((s, [, v]) => s + v, 0), half = t / 2, care = (q1("#care") || {}).checked;
     pay.innerHTML = `<span class="t">How you pay</span><div class="split" aria-hidden="true"><b></b><b></b></div>
       <div class="lbl"><div><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2" y="3" width="12" height="11" rx="2"/><path d="M2 6.5h12M5.5 1.5v3M10.5 1.5v3"/></svg><div><strong>${money(half)}</strong><span>to book your start date</span></div></div>
