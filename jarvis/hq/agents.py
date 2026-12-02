@@ -514,6 +514,44 @@ def build_line(b) -> str:
 
 # Owner, 30 Nov 2026: "On all lead sites: skip Australian jobs only, South African jobs are welcome. Free only for 2 weeks
 # across every site (no Bark credits, Upwork Connects or Thumbtack fees), then report the numbers to me."
+# Owner, 2 Dec 2026: "when using bark we will aim for the people who are around our business model and pricing".
+# Owner, 2 Dec 2026: "we reply to budgets that go up to 900 as that fits our business websites" (Business website
+# £895), and every reply offers the care plan. A lead fits when it asks for something we sell and its budget reaches
+# the level below. A lead with no budget given still fits (we can quote).
+LEAD_MIN_PRICE = (  # (words in the job, our lowest price in pounds), checked in order
+    (("shopify",), 595),
+    (("online shop", "ecommerce", "e-commerce", "webshop", "web shop", "sell online"), 995),
+    (("website", "web site", "web design", "landing page", "redesign", "wordpress", "wix", "squarespace"), 895),
+    (("logo", "branding", "brand identity"), 150),
+    (("booking",), 200),
+    (("google business", "google my business", "google profile"), 150),
+    (("copywriting", "website copy", "website content"), 60),
+)
+LEAD_NOT_OURS = ("mobile app", "app development", "ios app", "android app", "software", "social media management",
+                 "ppc", "google ads", "facebook ads", "video production", "photography", "printing", "game")
+
+
+CARE_PLAN_LINE = ("Once it's live, we'd love to stay on as your maintainers on our care plan: and small changes "
+                  "like wording, pictures or design tweaks are guaranteed live on your website in under 2 hours.")
+
+
+def lead_fit(job: str, budget: str = "") -> tuple[bool, str]:
+    """Does a Bark or lead-site job fit our services and prices? Returns (fits, reason)."""
+    t = (job or "").lower()
+    if any(w in t for w in LEAD_NOT_OURS) and not any(w in t for w in ("website", "web design", "logo")):
+        return False, "not a service we sell"
+    need = next((price for words, price in LEAD_MIN_PRICE if any(w in t for w in words)), None)
+    if need is None:
+        return False, "not a service we sell"
+    amounts = [float(a.replace(",", "")) for a in re.findall(r"£\s*([0-9][0-9,]*(?:\.[0-9]+)?)", budget or "")]
+    if not amounts:
+        return True, f"no budget given; ours starts at £{need}"
+    top = max(amounts)
+    if top >= need:
+        return True, f"budget up to £{top:g} covers our £{need}"
+    return False, f"budget up to £{top:g} is below our £{need}"
+
+
 FREE_ONLY_UNTIL = "2026-12-14"
 SKIP_COUNTRIES = {"AU"}  # lead sites only; cold email still skips ZA and AU
 TALLY = ("seen", "free_replied", "paid_skipped", "au_skipped", "replies_back", "won")

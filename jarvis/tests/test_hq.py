@@ -612,3 +612,19 @@ def test_lead_site_tally_and_report(tmp_path):
     assert "Bark: 6 leads seen, 2 free ones replied to, 3 paid skipped, 1 Australian skipped" in r
     assert "Upwork: 2 leads seen" in r and "No credits" in r
     assert agents.SKIP_COUNTRIES == {"AU"}
+
+
+def test_lead_fit_matches_our_services_and_prices():
+    from hq.agents import lead_fit
+    assert lead_fit("Health & fitness small business, new website", "£250 - £999")[0]
+    assert not lead_fit("New website for my cafe", "Under £250")[0]
+    assert not lead_fit("New website", "£100 - £249")[0]
+    assert not lead_fit("New website", "£500 - £750")[0]  # owner: budgets reaching £900 (Business website)
+    assert lead_fit("New website", "£600 - £900")[0]
+    assert lead_fit("Logo design", "£150 - £300")[0]
+    assert not lead_fit("Logo design", "£20 - £50")[0]
+    assert lead_fit("Shopify store setup", "£1,000 - £2,000")[0]
+    assert not lead_fit("Shopify store setup", "£250 - £500")[0]
+    assert lead_fit("Website redesign")[0]  # no budget given: we can still quote
+    assert not lead_fit("iOS app development", "£5,000")[0]
+    assert not lead_fit("Wedding photography", "£800")[0]

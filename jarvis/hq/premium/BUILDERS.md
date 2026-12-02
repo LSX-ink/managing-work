@@ -42,4 +42,6 @@ Kill only the browsers and servers you started, by exact PID.
 ## Lead sites (owner, 30 Nov 2026)
 - Skip Australian jobs only. South African jobs are welcome on the lead sites. Cold email still skips South Africa and Australia.
 - Free only until 14 Dec 2026 on every site: no Bark credits, no Upwork Connects, no Thumbtack fees. Build and reply only for free leads.
+- Only go for leads that fit our business model and prices (owner, 2 Dec 2026): check each with `agents.lead_fit(job, budget)`. It must ask for something we sell (websites, shops, Shopify, logos, booking, Google profile, copy) and its budget must reach about £900 for a website (owner, 2 Dec: "we reply to budgets that go up to 900 as that fits our business websites"), Shopify £595, shop £995, logo £150. No budget given still fits. Skip apps, software, ads, social media, photography. Count non-fits as skipped.
+- Every reply offers the care plan (owner, 2 Dec 2026): end with `agents.CARE_PLAN_LINE` (we stay on as their maintainers, any change done within 2 hours).
 - Count every lead with `agents.lead_tally(brain, site, seen=.., free_replied=.., paid_skipped=.., au_skipped=..)`. Iris sends the owner the per-site numbers on 14 Dec.
