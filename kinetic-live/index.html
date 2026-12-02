@@ -3145,7 +3145,7 @@ dialog.legal .legal-x { position: absolute; top: 0; right: 0; }
         (once ? `<dt>Deposit for the one-off add-ons (50%)</dt><dd>${money(once / 2)}</dd>` : "") +
         `<dt>Contract</dt><dd>None: cancel any time</dd>`;
       $("#care-price").textContent = `${money(carePrice())}/mo`;
-      $("#q-time").textContent = money(p.price) + " a month, starts when you sign up, cancel any time.";  // owner, 2 Dec 2026
+      $("#q-time").textContent = "";  // owner, 2 Dec 2026: the "How you pay" line says it once
       const cta = $("#q-cta"); cta.textContent = "Sign up for " + money(p.price) + " a month";
       cta.href = "/api/client/buy?plan=" + ({ maint_starter: "single", maint_business: "five", maint_large: "more" }[p.id]);
       state.total = p.price; summary(); return;
@@ -4083,7 +4083,7 @@ html.kw-fx .kE-pay{display:grid;gap:8px;border-top:1px solid color-mix(in srgb,v
     if (isMonthly()) {  // owner, 2 Dec 2026: a care plan alone is one monthly card payment: no one-off, no 50/50 split
       const lines = qLines(), m = (lines[0] || [, 0])[1], once = lines.slice(1).reduce((s, [, v]) => s + v, 0);
       pay.innerHTML = `<span class="t">How you pay</span>
-      <span class="care kE-monthly"><strong>${money(m)} a month, starts when you sign up, cancel any time.</strong> Taken from your card on the same date each month.</span>` +
+      <span class="care kE-monthly"><b style="font:inherit;font-weight:700;color:inherit">${money(m)} a month, starts when you sign up, cancel any time.</b> Taken from your card on the same date each month.</span>` +
       (once ? `<span class="care">Your add-ons are a one-off ${money(once)}: half to start, half when they're done.</span>` : "");
       if (rm()) pay.classList.add("in"); else { pay.classList.remove("in"); requestAnimationFrame(() => requestAnimationFrame(() => pay.classList.add("in"))); }
       return;
