@@ -531,8 +531,12 @@ LEAD_NOT_OURS = ("mobile app", "app development", "ios app", "android app", "sof
                  "ppc", "google ads", "facebook ads", "video production", "photography", "printing", "game")
 
 
-CARE_PLAN_LINE = ("Once it's live, we'd love to stay on as your maintainers on our care plan: and small changes "
-                  "like wording, pictures or design tweaks are guaranteed live on your website in under 2 hours.")
+# owner, 2 Dec 2026: every Bark/lead-site reply asks them to pick the care plan that fits their site at checkout
+CARE_PLAN_LINE = ("Once your website is live, let us take care of it for you with our care plan. It covers hosting, "
+                  "security and backups, and small changes like wording, pictures or design tweaks are guaranteed "
+                  "live in under 2 hours. When you check out, simply choose the care plan that fits the website "
+                  "you have or want: £20 a month for a one-page website, £25 for up to 5 pages, or £30 for more "
+                  "than 5 pages. There's no contract, so you can cancel any time.")
 
 
 def lead_fit(job: str, budget: str = "") -> tuple[bool, str]:

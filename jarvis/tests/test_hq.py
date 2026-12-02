@@ -614,6 +614,14 @@ def test_lead_site_tally_and_report(tmp_path):
     assert agents.SKIP_COUNTRIES == {"AU"}
 
 
+def test_care_plan_line_asks_them_to_pick_the_plan_that_fits_at_checkout():
+    from hq.agents import CARE_PLAN_LINE as line
+    assert "let us take care of it" in line and "care plan" in line
+    assert "When you check out" in line and "fits the website" in line
+    assert "£20" in line and "£25" in line and "£30" in line and "under 2 hours" in line
+    assert "Claude" not in line
+
+
 def test_lead_fit_matches_our_services_and_prices():
     from hq.agents import lead_fit
     assert lead_fit("Health & fitness small business, new website", "£250 - £999")[0]
