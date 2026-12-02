@@ -1508,7 +1508,7 @@ dialog.legal .legal-x { position: absolute; top: 0; right: 0; }
       <p class="lede">Already have a website? Join our hosting and care plan and we'll make your changes for you: new wording, design tweaks and new pictures, all done professionally. £20 a month if your website is a single page, £25 for up to 5 pages, £30 for more than 5 pages.</p></div>
     <div class="account">
       <article><h3>Join from £20 a month</h3><p>Pick the plan for the size of your website, then send us what you want changed and we'll do it. Paid monthly by card. No long contract: cancel whenever you like.</p>
-        <div class="plan-picks" style="display:flex;flex-wrap:wrap;gap:8px"><a class="btn accent" id="changes-join" href="#">Single page · £20 a month</a><a class="btn accent" id="changes-join-5" href="#">Up to 5 pages · £25 a month</a><a class="btn accent" id="changes-join-more" href="#">More than 5 pages · £30 a month</a></div></article>
+        <div class="plan-picks" style="display:flex;flex-wrap:wrap;gap:8px"><a class="btn accent" id="changes-join" href="#">Single page · £20 a month</a><a class="btn accent" id="changes-join-5" href="#">Up to 5 pages · £25 a month</a><a class="btn accent" id="changes-join-more" href="#">More than 5 pages · £30 a month</a></div><p class="plan-note" style="margin:10px 0 0;font-size:.9em;opacity:.85"><b>Please note:</b> the £20 plan is only for one-page websites. If your website has more than one page, don't sign up to the £20 a month plan: pick the one that suits your website (£25 for up to 5 pages, £30 for more than 5 pages).</p></article>
     </div>
   </div>
 </section>
@@ -1519,7 +1519,7 @@ dialog.legal .legal-x { position: absolute; top: 0; right: 0; }
       <p class="lede">£20 a month for a single-page website, £25 for up to 5 pages and £30 for more than 5 pages or an online shop, paid monthly by card. No long contract: start, change or cancel whenever you like.</p></div>
     <div class="account">
       <article><h3>Start your plan</h3><p>Pick your website type and set up your monthly card payment in a couple of minutes, once your website is live.</p>
-        <div class="plan-picks" style="display:flex;flex-wrap:wrap;gap:8px"><a class="btn accent" id="plan-start" href="#">Single page · £20 a month</a><a class="btn accent" id="plan-start-business" href="#">Up to 5 pages · £25 a month</a><a class="btn accent" id="plan-start-shop" href="#">More than 5 pages · £30 a month</a></div></article>
+        <div class="plan-picks" style="display:flex;flex-wrap:wrap;gap:8px"><a class="btn accent" id="plan-start" href="#">Single page · £20 a month</a><a class="btn accent" id="plan-start-business" href="#">Up to 5 pages · £25 a month</a><a class="btn accent" id="plan-start-shop" href="#">More than 5 pages · £30 a month</a></div><p class="plan-note" style="margin:10px 0 0;font-size:.9em;opacity:.85"><b>Please note:</b> the £20 plan is only for one-page websites. If your website has more than one page, don't sign up to the £20 a month plan: pick the one that suits your website (£25 for up to 5 pages, £30 for more than 5 pages).</p></article>
       <article><h3>Sign in and manage</h3><p>Sign in with the email you used to sign up. We'll send you a secure link to see your payments, download receipts, update your details or cancel.</p>
         <a class="btn" id="plan-manage" href="#">Sign in to my plan</a></article>
       <article><h3>Cancel any time</h3><p>Cancel from your plan page, by emailing <span class="addr">alfredw.lsx@gmail.com</span>, or through your own bank. If you leave, we hand your website and domain over to you.</p>
@@ -4084,6 +4084,7 @@ html.kw-fx .kE-pay{display:grid;gap:8px;border-top:1px solid color-mix(in srgb,v
       const lines = qLines(), m = (lines[0] || [, 0])[1], once = lines.slice(1).reduce((s, [, v]) => s + v, 0);
       pay.innerHTML = `<span class="t">How you pay</span>
       <span class="care kE-monthly"><b style="font:inherit;font-weight:700;color:inherit">${money(m)} a month, starts when you sign up, cancel any time.</b> Taken from your card on the same date each month.</span>` +
+      (packId() === "maint_starter" ? `<span class="care"><b style="font:inherit;font-weight:700;color:inherit">Please note:</b> this £20 plan is only for one-page websites. If your website has more than one page, don't sign up to the £20 a month plan: pick the one that suits your website (Business £25 for up to 5 pages, or 5+ pages £30).</span>` : "") +
       (once ? `<span class="care">Your add-ons are a one-off ${money(once)}: half to start, half when they're done.</span>` : "");
       if (rm()) pay.classList.add("in"); else { pay.classList.remove("in"); requestAnimationFrame(() => requestAnimationFrame(() => pay.classList.add("in"))); }
       return;
