@@ -303,6 +303,15 @@ def weekly_new_cap(base: int, today: date) -> int:
     return min(RAMP_MAX, base + RAMP_STEP * weeks)
 
 
+def new_email_cap(b, today: date) -> int:
+    """New first emails a weekday. Owner, 2 Dec 2026: "30 new free-offer emails": a fixed number set by the owner
+    (settings.new_per_day) replaces the weekly ramp; without one, the ramp below still applies."""
+    fixed = b.get("settings.new_per_day")
+    if fixed not in (None, ""):
+        return max(0, min(RAMP_MAX, int(fixed)))
+    return weekly_new_cap(int(b.get("settings.send_per_day") or 15), today)
+
+
 DM_FOLDER = Path.home() / "OneDrive" / "Desktop" / "Instagram DMs"
 
 
@@ -815,7 +824,7 @@ async def warden(ctx: Ctx) -> str:
     # owner, 29 Oct 2026: follow-ups had filled the whole day's limit, so no new business got a first email. New first
     # emails and follow-ups now each have their own daily limit, and the two take turns.
     # 11 Nov 2026: a blank setting (saved as null on 9 Nov) crashed every run, so no email went all morning
-    caps = {"first email": weekly_new_cap(int(b.get("settings.send_per_day") or 15), outbox.uk_now().date()),
+    caps = {"first email": new_email_cap(b, outbox.uk_now().date()),
             "follow-up": int(b.get("settings.followups_per_day") or 15)}
     if outbox.weekend(outbox.uk_now()):  # owner, 29 Oct 2026: new emails Monday to Friday; weekends are for follow-ups
         caps["first email"] = 0
