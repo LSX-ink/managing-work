@@ -3145,7 +3145,7 @@ dialog.legal .legal-x { position: absolute; top: 0; right: 0; }
         (once ? `<dt>Deposit for the one-off add-ons (50%)</dt><dd>${money(once / 2)}</dd>` : "") +
         `<dt>Contract</dt><dd>None: cancel any time</dd>`;
       $("#care-price").textContent = `${money(carePrice())}/mo`;
-      $("#q-time").textContent = "Starts as soon as you sign up. You'll create your login first, so you can sign in and cancel any time.";
+      $("#q-time").textContent = money(p.price) + " a month, starts when you sign up, cancel any time.";  // owner, 2 Dec 2026
       const cta = $("#q-cta"); cta.textContent = "Sign up for " + money(p.price) + " a month";
       cta.href = "/api/client/buy?plan=" + ({ maint_starter: "single", maint_business: "five", maint_large: "more" }[p.id]);
       state.total = p.price; summary(); return;
@@ -4031,7 +4031,7 @@ html.kw-fx .kE-pay{display:grid;gap:8px;border-top:1px solid color-mix(in srgb,v
     });
     segEls.forEach((c, k) => { if (!seen.has(k)) { c.style.strokeDasharray = `0 ${CIRC}`; c.style.opacity = 0; setTimeout(() => { if (!seen.has(k) && segEls.get(k) === c && c.style.opacity === "0") { c.remove(); segEls.delete(k); } }, 650); } });
     donut.querySelector("strong").textContent = money(raw.reduce((s, [, v]) => s + v, 0));
-    donut.querySelector(".mid span").firstChild.textContent = isMonthly() ? "a month" : "one-off";  // owner, 2 Dec 2026
+    donut.hidden = isMonthly();  // owner, 2 Dec 2026: no "one-off" chart for a care plan
     donut.querySelector("ul").innerHTML = parts.map(([, n, v], i) => `<li><i style="background:var(--kd${i % 7})"></i><span title="${esc(n)}">${esc(n)}${i === 0 && disc ? " (after 20% off)" : ""}</span><em>${Math.round(v / sum * 100)}%</em></li>`).join("");
   }
   refreshQuote.push(drawDonut);
@@ -4080,12 +4080,11 @@ html.kw-fx .kE-pay{display:grid;gap:8px;border-top:1px solid color-mix(in srgb,v
   const pay = D.createElement("div"); pay.className = "kE-pay";
   if (total) (donut || qlinesEl || total.lastChild).after(pay);
   function drawPay() {
-    if (isMonthly()) {  // owner, 2 Dec 2026: maintenance is a monthly card payment, no deposit
-      const m = (qLines()[0] || [, 0])[1];
-      pay.innerHTML = `<span class="t">How you pay</span><div class="split" aria-hidden="true"><b></b><b></b></div>
-      <div class="lbl"><div><div><strong>${money(m)}</strong><span>today, when you sign up</span></div></div>
-      <div><div><strong>${money(m)}</strong><span>on the same date every month</span></div></div></div>
-      <span class="care">Taken from your card automatically each month. No contract: cancel any time from your plan page.</span>`;
+    if (isMonthly()) {  // owner, 2 Dec 2026: a care plan alone is one monthly card payment: no one-off, no 50/50 split
+      const lines = qLines(), m = (lines[0] || [, 0])[1], once = lines.slice(1).reduce((s, [, v]) => s + v, 0);
+      pay.innerHTML = `<span class="t">How you pay</span>
+      <span class="care kE-monthly"><strong>${money(m)} a month, starts when you sign up, cancel any time.</strong> Taken from your card on the same date each month.</span>` +
+      (once ? `<span class="care">Your add-ons are a one-off ${money(once)}: half to start, half when they're done.</span>` : "");
       if (rm()) pay.classList.add("in"); else { pay.classList.remove("in"); requestAnimationFrame(() => requestAnimationFrame(() => pay.classList.add("in"))); }
       return;
     }
@@ -4093,7 +4092,7 @@ html.kw-fx .kE-pay{display:grid;gap:8px;border-top:1px solid color-mix(in srgb,v
     pay.innerHTML = `<span class="t">How you pay</span><div class="split" aria-hidden="true"><b></b><b></b></div>
       <div class="lbl"><div><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2" y="3" width="12" height="11" rx="2"/><path d="M2 6.5h12M5.5 1.5v3M10.5 1.5v3"/></svg><div><strong>${money(half)}</strong><span>to book your start date</span></div></div>
       <div><div><strong>${money(t - half)}</strong><span>when your site goes live</span></div><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.5c2.5 1.6 3.6 4.3 3.2 7.6L8 12.5 4.8 9.1C4.4 5.8 5.5 3.1 8 1.5Z"/><circle cx="8" cy="6" r="1.3"/><path d="M5 10.5 3 12.8l2.6-.2M11 10.5l2 2.3-2.6-.2"/></svg></div></div>
-      ${care ? `<span class="care">Then ${gbp(careOf(packId()))} a month for hosting and care, from go-live.</span>` : ""}`;
+      ${care && packId() !== "logo" ? `<span class="care">Then ${gbp(careOf(packId()))} a month for hosting and care, from go-live.</span>` : ""}`;
     if (rm()) pay.classList.add("in"); else { pay.classList.remove("in"); requestAnimationFrame(() => requestAnimationFrame(() => pay.classList.add("in"))); }
   }
   refreshQuote.push(drawPay);
