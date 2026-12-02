@@ -674,3 +674,8 @@ def test_star_thank_you_has_the_google_review_link():
     subject, body = review_request("Motso Smith", "Business website")
     assert GOOGLE_REVIEW_LINK == "https://g.page/r/CQ-BeXIc0BHTEBM/review" and GOOGLE_REVIEW_LINK in body
     assert body.startswith("Hi Motso,") and "Kinetic Web Designs" in body
+
+
+def test_bark_is_stopped_on_the_owners_word():
+    from hq.agents import BARK_STOPPED
+    assert BARK_STOPPED is True

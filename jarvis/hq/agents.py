@@ -403,6 +403,11 @@ async def push_dms(s: Settings, items: list) -> None:
         await alerts.push(s, f"Send to {where} ({p['name']}):\n\n{text}", "dm")
 
 
+# Owner, 2 Dec 2026: "leave bark as it has terrible reviews". The Bark profile stays up; no scans, no credits, no
+# missed-scan warnings. A customer who messages us on Bark first can still be answered (that is free).
+BARK_STOPPED = True
+
+
 async def designer(ctx: Ctx) -> str:
     """Iris, Bark assistant (owner, 30 Nov 2026: "make iris an assistant", "scan and respond everyday"; "the leads that
     want something create a mock up for them and send it alongside"; expired or hired leads hear about the care plan).
@@ -419,6 +424,8 @@ async def designer(ctx: Ctx) -> str:
         import alerts
         await alerts.push(ctx.settings, "Iris: " + lead_report(b), "lead")
         b.log("designer", lead_report(b), "info")
+    if BARK_STOPPED:  # owner, 2 Dec 2026: "leave bark as it has terrible reviews"
+        return "Bark stopped (owner, 2 Dec): profile only, no scans and no credits. " + build_line(b)
     last = b.get("bark.last") or {}
     if not last:
         return "waiting to start: Bark sign-in on Claude's Chrome tab. " + build_line(b)
