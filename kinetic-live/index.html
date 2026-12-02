@@ -3045,16 +3045,14 @@ dialog.legal .legal-x { position: absolute; top: 0; right: 0; }
     { id: "shopify_redesign", name: "Shopify store redesign", price: 595, shopify: true, weeks: "2 to 3 weeks", desc: "A new look for your existing Shopify store: a home page in your brand with movement and personality, product and collection pages to match, a speed clean-up and 2 rounds of changes. Your products, orders and customers stay where they are." },
     { id: "shopify_setup", name: "Shopify store setup", price: 995, shopify: true, weeks: "3 to 5 weeks", desc: "A new Shopify store designed and set up for you: a theme that feels like your brand, up to 25 products added, collections, payments, delivery and tax settings, a reviews app and 3 rounds of changes." },
     // owner, 30 Nov 2026: "add logo design into the pay area rather than an add on": a choice of its own, payable by card
-    { id: "logo", name: "Logo design", price: 150, desc: "A simple, professional logo in your colours. You get two first ideas, two rounds of changes, and files ready for your website, social media and print." },
+    { id: "logo", name: "Logo design", price: 150, desc: "A simple, professional logo in your colours. You get two first ideas, two rounds of changes, and files ready for your website, social media and print. Tick it on its own, or together with a website." },
     // Site maintenance, monthly (owner, 30 Nov 2026): starter one-page £20, business 1 to 5 pages £25, more than 5 pages £30
     { id: "maint_starter", name: "Site maintenance: Starter", price: 20, monthly: true, desc: "For one-page websites. Hosting, security, backups and small changes guaranteed live in under 2 hours, with a preview first." },
     { id: "maint_business", name: "Site maintenance: Business", price: 25, monthly: true, desc: "For websites of 1 to 5 pages. Hosting, security, backups and small changes guaranteed live in under 2 hours, with a preview first." },
     { id: "maint_large", name: "Site maintenance: 5+ pages", price: 30, monthly: true, desc: "For websites of more than 5 pages. Hosting, security, backups and small changes guaranteed live in under 2 hours, with a preview first." },
   ];
   const ADDONS = [
-    // owner, 30 Nov 2026: "keep logo design as an add-on for website buyers" (it's also a choice of its own above)
-    { id: "logo", name: "Logo design", price: 150,
-      info: "A simple, professional logo in your colours. You get two first ideas, two rounds of changes, and files ready for your website, social media and print." },
+    // owner, 2 Dec 2026: the logo is one tick box in the list above, ticked on its own or with a website, so no logo add-on here
     { id: "copy", name: "Copywriting, per page", price: 60, per: "pages",
       info: "We write the words for one page of your site after a short chat with you. Clear, friendly, and written so Google understands what you do." },
     { id: "booking", name: "Online booking", price: 200,
@@ -3074,6 +3072,7 @@ dialog.legal .legal-x { position: absolute; top: 0; right: 0; }
   const discountName = () => "Existing website discount (20%)";
   const discountShort = () => "20% off";
   if (!Array.isArray(state.packs) || !state.packs.length) state.packs = [state.pack || "business"];
+  if (state.addons && state.addons.logo) { if (!state.packs.includes("logo")) state.packs.push("logo"); delete state.addons.logo; }  // the old logo add-on is now the logo tick box
   state.packs = PACKS.map(p => p.id).filter(id => state.packs.includes(id));
   if (!state.packs.length) state.packs = ["business"];
   const picked = () => PACKS.filter(p => state.packs.includes(p.id));
