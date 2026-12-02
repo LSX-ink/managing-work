@@ -46,7 +46,7 @@ def test_time_slots_run_once_per_slot(tmp_path):
 
 def test_roster_has_nine_distinct_agents():
     keys = [a.key for a in roster()]
-    assert len(keys) == len(set(keys)) == 12 and {"warden", "designer", "payments", "client_care", "reviews"} <= set(keys) and all(a.run for a in roster())
+    assert len(keys) == len(set(keys)) == 13 and {"warden", "designer", "payments", "client_care", "reviews"} <= set(keys) and all(a.run for a in roster())
 
 
 def test_vera_holds_back_bad_emails():
@@ -628,3 +628,34 @@ def test_lead_fit_matches_our_services_and_prices():
     assert lead_fit("Website redesign")[0]  # no budget given: we can still quote
     assert not lead_fit("iOS app development", "£5,000")[0]
     assert not lead_fit("Wedding photography", "£800")[0]
+
+
+def test_tidy_deletes_shorts_and_thumbnails_after_24_hours_only(tmp_path):
+    import os, time
+    from hq import tidy
+    od = tmp_path / "OneDrive"
+    files = {
+        "Videos/TikTok/TikTok_Joker.mp4": True,
+        "Videos/TikTok/TikTok_3_cover.png": True,
+        "Videos/YouTube/YouTube_1_Stash_Short.mp4": True,
+        "Videos/YouTube/GTA6_thumbnail.jpg": True,
+        "Videos/YouTube/Elgato Studio (2026-11-26).mp4": False,  # raw recording: never
+        "Videos/YouTube/Finding Area 51 (YouTube).mp4": False,  # long video: never
+        "Pictures/GTA6_Part9_thumbnail.jpg": True,
+        "Pictures/holiday.jpg": False,
+        "Desktop/.playwright-mcp/GTA6-100K-TIKTOK.mp4": True,
+        "Desktop/.playwright-mcp/x-2.mp4": False,
+    }
+    old = time.time() - 30 * 3600
+    for rel in files:
+        p = od / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(b"x")
+        os.utime(p, (old, old))
+    fresh = od / "Videos/TikTok/TikTok_new.mp4"
+    fresh.write_bytes(b"x")  # made just now: kept for 24 hours
+    n, _ = tidy.run(tmp_path)
+    assert n == sum(files.values())
+    for rel, gone in files.items():
+        assert (od / rel).exists() != gone, rel
+    assert fresh.exists()

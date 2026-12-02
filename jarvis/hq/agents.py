@@ -755,6 +755,16 @@ async def ceo(ctx: Ctx) -> str:
     return "priorities set"
 
 
+async def tidy(ctx: Ctx) -> str:
+    """Owner, 2 Dec 2026: TikToks, Shorts and thumbnails don't stay on the PC; deleted after 24 hours."""
+    from hq import tidy as _tidy
+    n, freed = await asyncio.to_thread(_tidy.run)
+    if n:
+        ctx.brain.log("tidy", f"Deleted {n} finished video file{'s' if n != 1 else ''} older than 24 hours "
+                              f"({freed / 1e9:.1f} GB freed)", "info")
+    return f"deleted {n} old video files ({freed / 1e9:.1f} GB)" if n else "nothing older than 24 hours"
+
+
 async def warden(ctx: Ctx) -> str:
     """Vera, quality control: checks every outreach email and, as the owner asked (22 Oct 2026), sends the ones that
     pass without waiting for them, one per run, within the limits in hq/outbox.py."""
@@ -1354,4 +1364,8 @@ def roster() -> list[Agent]:
         Agent("reviews", "Star", "Reviews", "⭐", "#facc15",
               "When a client pays off their work, drafts their thank-you and review request for you to send.",
               every=30, hours=(9, 20), run=reviews),
+        Agent("tidy", "Tidy", "PC Tidy", "🧹", "#94a3b8",
+              "Deletes finished TikToks, YouTube Shorts, covers and thumbnails from the PC 24 hours after they're made "
+              "(they go to your phone). Never touches your recordings or long YouTube videos.",
+              every=60, run=tidy),
     ]
