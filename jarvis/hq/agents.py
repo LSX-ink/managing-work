@@ -1302,10 +1302,8 @@ async def _vet_and_send(ctx: Ctx, p: dict | None, name: str, to: str, subject: s
                         first: bool, row: dict | None = None, updated: bool = False, free: bool = False) -> str:
     from hq import outbox
     b = ctx.brain
-    # US and Canadian law (CAN-SPAM, CASL) need a postal address; Alfred's template only asks for it there
-    postal = b.get("settings.postal_address", "")
-    if postal:
-        body = body.replace("[your postal address]", postal)
+    # Owner, 3 Dec 2026: the owner's own address never goes in an email ("that's a safety issue"). A US or Canadian
+    # email still carries the [your postal address] placeholder, so the placeholder check holds it back.
     why = await asyncio.to_thread(outbox.blocked, ctx.settings, to, name)
     if why:  # owner, 30 Nov 2026: never email anyone marked not interested, declined or opted out
         if p:
