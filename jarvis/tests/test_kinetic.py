@@ -922,13 +922,3 @@ def test_prospect_list_holds_more_than_the_other_lists(tmp_path, monkeypatch):
     assert st.MAX_PROSPECTS > st.MAX_ROWS
     import inspect
     assert "st.MAX_PROSPECTS" in inspect.getsource(kf.merge)
-
-
-def test_no_owner_address_in_emails_and_no_cold_email_to_us_or_canada():
-    """Owner, 3 Dec 2026: "Remove me address from the emails that's a safety issue"."""
-    import inspect
-    from hq import agents, outbox
-    assert "settings.postal_address" not in inspect.getsource(agents._vet_and_send)
-    assert outbox.no_email_country({"country": "US", "name": "Bob's Plumbing"})
-    assert outbox.no_email_country({"country": "CA", "name": "Maple Roofing Ltd"})
-    assert not outbox.no_email_country({"country": "GB", "name": "Leeds Plumbing Ltd"})

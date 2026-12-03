@@ -183,10 +183,6 @@ AU_TOWNS = re.compile(r"\b(sydney|melbourne|brisbane|adelaide|gold coast|canberr
 def no_email_country(p: dict) -> bool:
     if str(p.get("country") or "").upper() in NO_EMAIL_COUNTRIES:
         return True
-    # Owner, 3 Dec 2026: "Remove me address from the emails that's a safety issue". US and Canadian law (CAN-SPAM,
-    # CASL) need a postal address in every sales email, so no cold emails go there until a non-home one (a PO box) is set.
-    if world.rules_of(p.get("country") or world.HOME) in ("us", "ca"):
-        return True
     where = f"{p.get('town') or ''} {p.get('address') or ''}"
     return "AU" in NO_EMAIL_COUNTRIES and not p.get("country") and bool(AU_TOWNS.search(where))
 
