@@ -26,6 +26,9 @@ DOMAIN_OWNERS = "kinetic-domain-owners.json"
 OUTREACH = "kinetic-outreach.json"
 TRADE_WEEK = "kinetic-trade-week.json"
 MAX_ROWS = 2000
+# The lead finder's own list holds more: on 3 Dec 2026 it sat full at 2,000 (mostly leads that can only be DMed),
+# so fresh leads Vera could email were turned away and she had nothing to send.
+MAX_PROSPECTS = 8000
 NOT_SENT = "Nothing has been sent; you send it yourself when you're happy with it."
 SIGNER = "Alfred"  # every draft is signed by Alfred for the business, never with the user's own name
 SITE = "https://kineticwebdesigns.co.uk"

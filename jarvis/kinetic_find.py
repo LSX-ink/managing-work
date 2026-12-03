@@ -937,7 +937,7 @@ def merge(settings: Settings, found: list[dict]) -> list[dict]:
             if b.get("website") == "" and social_of(hit.get("website", "")):
                 split_social(hit)  # saved before social pages counted as no website
         else:
-            if len(rows) >= st.MAX_ROWS and not make_room(settings, rows):
+            if len(rows) >= st.MAX_PROSPECTS and not make_room(settings, rows):
                 break
             hit = {"id": st.next_id(rows), "status": "new", "found": st.today().isoformat(), **b}
             rows.append(hit)

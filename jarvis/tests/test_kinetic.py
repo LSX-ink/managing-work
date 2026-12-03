@@ -913,3 +913,12 @@ def test_a_full_prospect_list_lets_the_least_promising_untouched_one_go(s):
             {"id": 4, "name": "On the DM list", "status": "new", "reviews": 0, "found": "2026-10-01"}]
     st.save(s, st.OUTREACH, [{"id": 1, "name": "On the DM list", "prospect": 4, "status": "drafted"}])
     assert kf.make_room(s, rows) and [r["name"] for r in rows] == ["Busy", "Messaged", "On the DM list"]
+
+
+def test_prospect_list_holds_more_than_the_other_lists(tmp_path, monkeypatch):
+    """3 Dec 2026: the lead list sat full at 2,000, so new leads Vera could email were turned away."""
+    import kinetic_find as kf
+    import kinetic_store as st
+    assert st.MAX_PROSPECTS > st.MAX_ROWS
+    import inspect
+    assert "st.MAX_PROSPECTS" in inspect.getsource(kf.merge)
