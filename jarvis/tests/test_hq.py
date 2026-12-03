@@ -268,6 +268,20 @@ def test_new_email_cap_grows_five_a_week():
     assert weekly_new_cap(15, date(2027, 6, 1)) == 50
 
 
+def test_owner_fixed_new_email_cap_replaces_the_ramp():
+    from datetime import date
+    from hq.agents import new_email_cap
+
+    class B(dict):
+        def get(self, k, d=None):
+            return super().get(k, d)
+
+    assert new_email_cap(B({"settings.send_per_day": 15}), date(2026, 12, 3)) == 35  # the ramp, week 4
+    assert new_email_cap(B({"settings.send_per_day": 15, "settings.new_per_day": 30}), date(2026, 12, 3)) == 30
+    assert new_email_cap(B({"settings.new_per_day": 0}), date(2026, 12, 3)) == 0
+    assert new_email_cap(B({"settings.new_per_day": 500}), date(2026, 12, 3)) == 50  # never past the spam guard
+
+
 def test_emails_found_in_page_text_and_cloudflare():
     from hq import outbox
     hidden = "42" + "".join("%02x" % (ord(c) ^ 0x42) for c in "hi@shop.co.uk")
@@ -304,7 +318,8 @@ def test_blank_daily_limits_fall_back_to_default():
     from hq import agents
     src = inspect.getsource(agents.warden)
     assert 'b.get("settings.followups_per_day") or 15' in src
-    assert 'b.get("settings.send_per_day") or 15' in src
+    assert "new_email_cap(b," in src
+    assert 'b.get("settings.send_per_day") or 15' in inspect.getsource(agents.new_email_cap)
 
 
 def test_free_offer_closes_after_ten_yes(tmp_path):
