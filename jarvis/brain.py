@@ -783,6 +783,13 @@ _SHOP_READ = re.compile(_NAME + r"(?:what(?:'s| is) on " + _LIST + r"|(?:read|sh
 
 _SHOP_HAVE = re.compile(_NAME + r"(?:(?:is|are) (?:there )?(?:any |some )?(?P<item>[a-z' -]+?) on " + _LIST
                         + r"|(?:have I|have we|did I|did we) (?:got |put |added |add |put down )(?:any |some )?(?P<item2>[a-z' -]+?) (?:on|to) " + _LIST + r")" + _END, re.I)
+_SHOP_CLEAR = re.compile(_NAME + r"(?:(?:clear|empty|wipe|scrap|delete|start) (?:out )?(?:all of |everything on )?" + _LIST + r"(?: again| out)?|(?:clear|empty|wipe) (?:out )?(?:the |my )?shopping"
+                         r"|(?:start|begin) (?:a )?(?:new|fresh) shopping list|I'?ve (?:done|finished|got) (?:the |all the )?shopping|I'?ve got everything on " + _LIST + r")" + _END, re.I)
+_SHOP_UNDO = re.compile(_NAME + r"(?:undo that|undo|put (?:it|them|that|everything|the shopping list|my shopping list) back|bring (?:back )?(?:the |my )?shopping list(?: back)?|"
+                        r"I didn'?t mean (?:that|to clear it)|(?:get|give) (?:me )?(?:the |my )?shopping list back)" + _END, re.I)
+_CLEARED_SHOPPING: dict = {"items": [], "at": 0.0}  # so "undo that" can bring a cleared list back
+_SHOP_SWAP = re.compile(_NAME + r"(?:(?:swap|change|replace) (?P<old>[a-z0-9' -]+?) (?:for|to|with) (?P<new>[a-z0-9' -]+?) on " + _LIST
+                        + r"|on " + _LIST + r",? (?:swap|change|replace) (?P<old2>[a-z0-9' -]+?) (?:for|to|with) (?P<new2>[a-z0-9' -]+?))" + _END, re.I)
 _SHOP_COUNT = re.compile(_NAME + r"how many (?:things|items|bits) (?:are )?(?:there )?(?:on|in) " + _LIST + _END, re.I)
 
 
@@ -800,6 +807,29 @@ def _shopping_answer(said: str, settings: Settings) -> str | None:
             return shopping.remove(settings, _spoken_items(m.group("a") or m.group("b") or m.group("c")))
     except ValueError as exc:
         return str(exc)
+    if _SHOP_CLEAR.match(said):
+        n = len(shopping.items(settings))
+        if not n:
+            return "The shopping list is already empty."
+        _CLEARED_SHOPPING.update(items=shopping.items(settings), at=time.monotonic())
+        shopping.clear(settings)
+        return f"Cleared the shopping list. That was {n} item{'s' if n != 1 else ''}. Say \"undo that\" if you didn't mean it."
+    if _SHOP_UNDO.match(said) and _CLEARED_SHOPPING["items"] and time.monotonic() - _CLEARED_SHOPPING["at"] < 600:
+        back = _CLEARED_SHOPPING["items"]
+        _CLEARED_SHOPPING.update(items=[], at=0.0)
+        shopping.add(settings, back)
+        return f"Put the shopping list back: {_said_list(back)}."
+    if m := _SHOP_SWAP.match(said):
+        was, now_ = (m.group("old") or m.group("old2")).strip(), (m.group("new") or m.group("new2")).strip()
+        found = shopping.items(settings)
+        hit = next((i for i in found if i.lower() == was.lower()), None) or next((i for i in found if was.lower() in i.lower()), None)
+        if not hit:
+            return f"{was[0].upper() + was[1:]} isn't on the list."
+        if any(i.lower() == now_.lower() for i in found if i != hit):
+            shopping.remove(settings, [hit])
+            return f"Took {hit} off. {now_[0].upper() + now_[1:]} was already on the list."
+        shopping._write(settings, [now_ if i == hit else i for i in found])
+        return f"Swapped {hit} for {now_} on the shopping list."
     if m := _SHOP_HAVE.match(said):
         said_item = (m.group("item") or m.group("item2")).strip()
         item = said_item.lower()
