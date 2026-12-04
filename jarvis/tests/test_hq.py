@@ -694,3 +694,25 @@ def test_star_thank_you_has_the_google_review_link():
 def test_bark_is_stopped_on_the_owners_word():
     from hq.agents import BARK_STOPPED
     assert BARK_STOPPED is True
+
+
+def test_undeliverable_addresses_are_held_back(monkeypatch):
+    from hq import outbox
+    monkeypatch.setenv("JARVIS_EMAIL_DNS_CHECK", "true")
+    outbox._domain_seen.clear()
+    answers = {
+        ("good.co.uk", "MX"): {"Status": 0, "Answer": [{"type": 15, "data": "10 mx.good.co.uk."}]},
+        ("gone.co.uk", "MX"): {"Status": 3},
+        ("nomail.co.uk", "MX"): {"Status": 0},
+        ("nomail.co.uk", "A"): {"Status": 0},
+        ("aonly.co.uk", "MX"): {"Status": 0},
+        ("aonly.co.uk", "A"): {"Status": 0, "Answer": [{"type": 1, "data": "1.2.3.4"}]},
+    }
+    monkeypatch.setattr(outbox, "_dns", lambda name, kind: answers.get((name, kind)))
+    assert outbox.address_problem("info@good.co.uk") == ""
+    assert "doesn't exist" in outbox.address_problem("info@gone.co.uk")
+    assert "no mail server" in outbox.address_problem("info@nomail.co.uk")
+    assert outbox.address_problem("info@aonly.co.uk") == ""  # mail goes to the domain itself
+    assert outbox.address_problem("info@offline.co.uk") == ""  # couldn't check: never drop a good lead
+    assert outbox.address_problem("bob@mailinator.com") == "a throwaway inbox"
+    assert outbox.address_problem("not-an-email") == "not a usable email address"

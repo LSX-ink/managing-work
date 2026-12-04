@@ -1312,6 +1312,12 @@ async def _vet_and_send(ctx: Ctx, p: dict | None, name: str, to: str, subject: s
             b.set(f"skip.{p['id']}", "blocked: " + why)
         b.log("warden", f"blocked the email to {name}: {why}", "info")
         return f"held back {name} (blocked: {why})"
+    bad = await asyncio.to_thread(outbox.address_problem, to)
+    if bad:  # owner, 4 Dec 2026: don't send to an address that can't receive mail (bounces hurt Alfred's Gmail)
+        if p:
+            b.set(f"skip.{p['id']}", "bad address: " + bad)
+        b.log("warden", f"held back the email to {name}: {to} looks undeliverable ({bad})", "warn")
+        return f"held back {name} (bad address: {bad})"
     if await asyncio.to_thread(outbox.emailed_recently, ctx.settings, to):
         b.log("warden", f"held back the email to {name}: {to} already had an email from us in the last 2 days", "info")
         return f"held back {name}"
