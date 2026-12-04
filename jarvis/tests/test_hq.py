@@ -738,6 +738,7 @@ def test_vera_spots_spammy_emails():
 
 def test_bounce_notices_mark_the_lead_and_block_it(tmp_path, monkeypatch):
     import email
+    import email.policy
     from types import SimpleNamespace
     import alfred_mail
     import kinetic_store as st
@@ -842,3 +843,51 @@ def test_replies_are_sorted_with_a_suggested_answer():
     draft = outbox.reply_draft("price", "Ace Roofing")
     assert draft.startswith("Hi Ace Roofing team,") and "£20 a month" in draft and draft.endswith("Kinetic Web Designs")
     assert outbox.reply_draft("question", "Ace") == "" and outbox.reply_draft("other", "Ace") == ""
+
+
+# ---- 4 Dec 2026: batch 2 ------------------------------------------------------------------------------------
+
+def test_out_of_office_is_not_a_reply(tmp_path, monkeypatch):
+    import email
+    import email.policy
+    from types import SimpleNamespace
+    import alfred_mail
+    import kinetic_outreach as tracker
+    import kinetic_store as st
+    from hq import agents, outbox
+    ooo = email.message_from_string(policy=email.policy.default, s="From: Joe <joe@joes.com>\nSubject: Automatic reply: A free website idea\n"
+                                    "Auto-Submitted: auto-replied\n\nI'm out of the office until Monday.\n")
+    real = email.message_from_string("From: Joe <joe@joes.com>\nSubject: Re: A free website idea\n\n"
+                                     "I'm out of office today but yes, interested!\n")
+    assert outbox.auto_reply(ooo, "I'm out of the office until Monday.")
+    assert outbox.auto_reply(email.message_from_string("Subject: Out of Office: back 9 Dec\n\nhi"), "hi")
+    assert not outbox.auto_reply(real, "Sounds good, call me")
+    rows = {st.OUTREACH: [{"name": "Joe's", "email": "joe@joes.com", "status": "contacted"}]}
+    monkeypatch.setattr(st, "rows_of", lambda s, name: rows.get(name, []))
+    ooo.uid = 5
+    monkeypatch.setattr(alfred_mail, "_messages", lambda *a, **k: [ooo])
+    tracked = []
+    monkeypatch.setattr(tracker, "track", lambda *a, **k: tracked.append(a))
+    ctx = agents.Ctx(SimpleNamespace(), Brain(tmp_path / "brain.db"), None)
+    notes = outbox.watch_replies(ctx)
+    assert tracked == [] and "automatic reply" in notes[0]
+    assert outbox.watch_replies(ctx) == []  # noted once
+
+
+def test_vera_week_health(tmp_path):
+    from datetime import date, timedelta
+    from hq import outbox
+    b = Brain(tmp_path / "brain.db")
+    today = date(2026, 12, 6)
+    assert outbox.week_health(b, today) is None
+    for i in range(5):
+        b.set(f"warden.tally.{(today - timedelta(days=i)).isoformat()}",
+              {"sent": {"first email": 20, "follow-up": 0}, "bounces": 1 if i < 3 else 0, "replies": 1, "opt_outs": 0})
+    w = outbox.week_health(b, today)
+    assert w["sent"] == 100 and w["bounces_per_100"] == 3.0 and w["replies_per_100"] == 5.0 and w["warning"]
+    assert "spam" in outbox.week_line(w)
+
+
+def test_sentinel_gmail_note():
+    from hq import agents
+    assert "app password" in agents.health_note("gmail_login", False, None)
