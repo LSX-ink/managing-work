@@ -716,3 +716,16 @@ def test_undeliverable_addresses_are_held_back(monkeypatch):
     assert outbox.address_problem("info@offline.co.uk") == ""  # couldn't check: never drop a good lead
     assert outbox.address_problem("bob@mailinator.com") == "a throwaway inbox"
     assert outbox.address_problem("not-an-email") == "not a usable email address"
+
+
+def test_replies_are_sorted_with_a_suggested_answer():
+    from hq import outbox
+    assert outbox.reply_kind("Yes please, tell me more") == "interested"
+    assert outbox.reply_kind("Sounds nice but it's too expensive for us") == "price"
+    assert outbox.reply_kind("We're busy until after Christmas") == "timing"
+    assert outbox.reply_kind("We already have a web designer") == "has someone"
+    assert outbox.reply_kind("Who are you?") == "question"
+    assert outbox.reply_kind("ok") == "other"
+    draft = outbox.reply_draft("price", "Ace Roofing")
+    assert draft.startswith("Hi Ace Roofing team,") and "£20 a month" in draft and draft.endswith("Kinetic Web Designs")
+    assert outbox.reply_draft("question", "Ace") == "" and outbox.reply_draft("other", "Ace") == ""
