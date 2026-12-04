@@ -718,6 +718,119 @@ def test_undeliverable_addresses_are_held_back(monkeypatch):
     assert outbox.address_problem("not-an-email") == "not a usable email address"
 
 
+# ---- 4 Dec 2026: "make Vera better" batch 1 -----------------------------------------------------------------
+
+def test_vera_spots_spammy_emails():
+    from hq import outbox
+    link = "https://kineticwebdesigns.co.uk/m/x/"
+    good = ("Hi there,\n\nYour site doesn't work well on phones. So I made you this: a free example of a new home page. "
+            f"You can open it on your phone here: {link}\n\nSee your design before you pay anything.\n\nWebsites start "
+            "from £395, and you pay half when we start building and half once everything's complete.\n\nThanks,\n"
+            "Alfred, Kinetic Web Designs\n\nDon't want emails from us? Reply STOP. I won't contact you again.")
+    assert outbox.spam_problems("A free website idea for Joe's (4.8★ on Google)", good) == []
+    assert any("click here" in p.lower() for p in outbox.spam_problems("Hi", good + "\nClick here"))
+    assert any("!!" in p for p in outbox.spam_problems("Your new site!!", good))
+    assert any("SHOUTING" in p for p in outbox.spam_problems("A FREE WEBSITE FOR YOU NOW", good))
+    assert any("shortened" in p for p in outbox.spam_problems("Hi", good + " https://bit.ly/abc"))
+    assert any("links" in p for p in outbox.spam_problems("Hi", good + " https://a.com" * 7))
+    assert "spam-filter wording" in ", ".join(outbox.rule_check("Hi", good + " Act now", link, True))
+
+
+def test_bounce_notices_mark_the_lead_and_block_it(tmp_path, monkeypatch):
+    import email
+    from types import SimpleNamespace
+    import alfred_mail
+    import kinetic_store as st
+    from hq import agents, outbox
+    gmail = ("From: Mail Delivery Subsystem <mailer-daemon@googlemail.com>\nSubject: Delivery Status Notification "
+             "(Failure)\nX-Failed-Recipients: info@gone-barbers.co.uk\n\nAddress not found\n\nYour message wasn't "
+             "delivered to info@gone-barbers.co.uk because the address couldn't be found.\n")
+    outlook = "Subject: Undeliverable: hi\n\nFinal-Recipient: rfc822; Owner@Shop.com\nAction: failed\n"
+    assert outbox.bounced_to(gmail) == "info@gone-barbers.co.uk" and outbox.bounced_to(outlook) == "owner@shop.com"
+    assert outbox.is_bounce("Mail Delivery Subsystem <mailer-daemon@googlemail.com>", "Delivery Status Notification (Failure)")
+    assert not outbox.is_bounce("joe@shop.com", "Re: Delivery failed?")  # a person, not the mail system
+    rows = {st.OUTREACH: [{"name": "Gone Barbers", "email": "info@gone-barbers.co.uk", "status": "contacted",
+                           "channel": "email"}]}
+    monkeypatch.setattr(st, "rows_of", lambda s, name: rows.get(name, []))
+    monkeypatch.setattr(st, "save", lambda s, name, r: rows.__setitem__(name, r))
+
+    def messages(s, days, limit, whole, after_uid=0, only=None):
+        m = email.message_from_string(gmail)
+        m.uid = 7
+        return [m]
+    monkeypatch.setattr(alfred_mail, "_messages", messages)
+    b = Brain(tmp_path / "brain.db")
+    ctx = agents.Ctx(SimpleNamespace(), b, None)
+    notes = outbox.watch_bounces(ctx)
+    assert len(notes) == 1 and "Gone Barbers" in notes[0] and rows[st.OUTREACH][0]["bounced"]
+    assert outbox.watch_bounces(ctx) == []  # the same notice isn't counted twice
+    assert b.get(f"bounces.{outbox.uk_now().date().isoformat()}") == 1
+    assert "bounced" in outbox.blocked(None, "info@gone-barbers.co.uk", "Gone Barbers")
+    monkeypatch.setattr("kinetic_outreach.due_rows", lambda s: rows[st.OUTREACH])
+    assert agents._due_by_email(None) == []  # no follow-up to a dead address
+    assert outbox.bounce_brake(b, "x") == 3
+    b.set("settings.bounce_brake", 0)
+    assert outbox.bounce_brake(b, "x") == 0
+
+
+def test_dead_mockup_link_holds_the_email():
+    import asyncio
+    from hq import outbox
+
+    class Http:
+        def __init__(self, code=None):
+            self.code = code
+
+        async def get(self, url, **kw):
+            if self.code is None:
+                raise OSError("offline")
+            return type("R", (), {"status_code": self.code})()
+    link = "https://kineticwebdesigns.co.uk/m/x/"
+    assert "404" in asyncio.run(outbox.link_problem(Http(404), link))
+    assert asyncio.run(outbox.link_problem(Http(200), link)) == ""
+    assert asyncio.run(outbox.link_problem(Http(None), link)) == ""  # no internet never holds an email back
+    assert asyncio.run(outbox.link_problem(None, link)) == "" and asyncio.run(outbox.link_problem(Http(404), "")) == ""
+
+
+def test_vera_day_tally_for_atlas(tmp_path):
+    from hq import agents, outbox
+    b = Brain(tmp_path / "brain.db")
+    day = outbox.uk_now().date().isoformat()
+    b.log("warden", "checked and sent the first email to A (a.com): \"Hi\"", "win", {"type": "first email"})
+    b.log("warden", "checked and sent the first email to B (b.com): \"Hi\"", "win", {"type": "first email"})
+    b.log("warden", "held back the email to C. Editor's note: wrong town", "warn")
+    b.log("warden", "held back the email to D. Editor's note: odd claim", "warn")
+    b.log("warden", "held back the email to E: the opt-out line, spam-filter wording (\"click here\")", "warn")
+    b.set(f"bounces.{day}", 1)
+    t = outbox.day_tally(b, {"first email": 30, "follow-up": 0}, day)
+    assert t["sent"] == {"first email": 2, "follow-up": 0} and t["held"] == 3 and t["bounces"] == 1
+    assert t["top_reasons"][0] == ("the AI editor said no", 2)
+    line = outbox.tally_line(t)
+    assert line.startswith("Vera's day: 2 of 30 first emails") and "1 bounced" in line and "follow-up" not in line
+    from datetime import datetime
+    ctx = agents.Ctx(None, b, None)
+    assert agents.tally_day(ctx, datetime.now()) is None  # no limits saved today: Vera didn't run
+    b.set(f"warden.caps.{day}", {"first email": 30, "follow-up": 0})
+    assert agents.tally_day(ctx, datetime.now())["held"] == 3
+    assert agents.tally_day(ctx, datetime.now()) is None  # once a day
+
+
+def test_sentinel_watches_disk_and_site_size(tmp_path, monkeypatch):
+    from hq import agents
+    b = Brain(tmp_path / "brain.db")
+    live = tmp_path / "live"
+    (live / "m" / "a").mkdir(parents=True)
+    for i in range(3):
+        (live / "m" / "a" / f"{i}.html").write_text("x")
+    out = agents.pc_checks(b, tmp_path, live)
+    assert out["website_size"] is True and b.get("health.site_files") == 3 and "disk_space" in out
+    monkeypatch.setattr(agents, "SITE_FILE_WARN", 2)
+    b.set("health.site_files_checked", 0)
+    assert agents.pc_checks(b, tmp_path, live)["website_size"] is False
+    assert "Cloudflare" in agents.health_note("website_size", False, b)
+    assert "website_size" not in agents.pc_checks(b, tmp_path, tmp_path / "nowhere")  # not on this machine
+
+
 def test_replies_are_sorted_with_a_suggested_answer():
     from hq import outbox
     assert outbox.reply_kind("Yes please, tell me more") == "interested"

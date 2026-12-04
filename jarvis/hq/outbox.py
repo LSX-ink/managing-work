@@ -846,7 +846,49 @@ def rule_check(subject: str, body: str, link: str, first: bool, free: bool = Fal
         problems.append("a missing or overlong subject")
     if len(body) > 3000:
         problems.append("it's too long")
-    return problems
+    return problems + spam_problems(subject, body)
+
+
+# 4 Dec 2026 ("make Vera better"): words and habits that send a cold email to the spam folder, which would hurt Alfred's
+# Gmail for every email after it. Our own templates never use them; a free AI rewrite or a stray edit might.
+SPAMMY = [
+    (re.compile(r"\b(act now|click here|100% free|risk[- ]free|buy now|order now|limited time|winner|"
+                r"congratulations|cash bonus|no credit check|this is not spam|this isn'?t spam|dear friend)\b", re.I),
+     "spam-filter wording"),
+    (re.compile(r"!{2,}|\${2,}|£{2,}"), "repeated !!, $$ or ££"),
+    (re.compile(r"https?://(?:www\.)?(?:bit\.ly|tinyurl\.com|t\.co|goo\.gl|ow\.ly|is\.gd|cutt\.ly)/", re.I),
+     "a shortened link"),
+]
+MAX_LINKS = 6
+
+
+def spam_problems(subject: str, body: str) -> list[str]:
+    """Why this email would look like spam to Gmail or Outlook, or [] when it reads like a real person wrote it."""
+    out = []
+    for rx, why in SPAMMY:
+        m = rx.search(subject) or rx.search(body)
+        if m:
+            out.append(f"{why} (\"{m.group(0).strip()}\")")
+    letters = [c for c in subject if c.isalpha()]
+    if len(letters) >= 12 and sum(c.isupper() for c in letters) / len(letters) > 0.6:
+        out.append("a SHOUTING subject in capitals")
+    if len(re.findall(r"https?://", body)) > MAX_LINKS:
+        out.append(f"more than {MAX_LINKS} links")
+    return out
+
+
+async def link_problem(http, link: str) -> str:
+    """Why the mock-up link in an email wouldn't open for them, or "" when it loads (or couldn't be checked: no internet
+    never holds an email back). 4 Dec 2026: a lead who taps a dead link is a lead lost for good."""
+    if not link or http is None:
+        return ""
+    try:
+        r = await http.get(link, timeout=20, follow_redirects=True)
+    except Exception:
+        return ""
+    if r.status_code in (404, 410) or r.status_code >= 500:
+        return f"the mock-up link isn't loading (it answers {r.status_code})"
+    return ""
 
 
 async def ai_check(ctx, p: dict, subject: str, body: str) -> tuple[bool, str]:
@@ -899,6 +941,8 @@ def blocked(settings, to: str = "", name: str = "") -> str:
     dom = to.split("@")[-1] if "@" in to else ""
     for r in st.rows_of(settings, st.OUTREACH):
         status = str(r.get("status") or "").lower()
+        if to and r.get("bounced") and str(r.get("email") or "").lower().strip() == to:
+            return f"{r.get('name')}'s address {to} bounced on {r['bounced']}"
         if status not in BLOCKED_STATUSES:
             continue
         email = str(r.get("email") or "").lower().strip()
@@ -999,6 +1043,128 @@ def watch_replies(ctx) -> list[str]:
             note += f" [{kind}]" + (f" Suggested answer: {draft}" if draft else "")
         notes.append(note)
     return notes
+
+
+# ---- bounces (4 Dec 2026, "make Vera better") ------------------------------------------------------------------
+# A "Delivery failed" email from Gmail's mailer-daemon means that address doesn't exist. Every follow-up to it would
+# bounce again, and too many bounces get a Gmail account flagged as a spammer, so the lead is marked bounced (no more
+# emails to that address, ever) and Vera counts the day's bounces: past settings.bounce_brake (3) she stops first emails
+# for the rest of the day.
+BOUNCE_FROM = re.compile(r"mailer-daemon|postmaster|mail delivery", re.I)
+BOUNCE_SUBJECT = re.compile(r"delivery status notification|undeliver|delivery (?:has )?failed|delivery failure|"
+                            r"returned mail|failure notice|address not found|message not delivered", re.I)
+_FAILED_TO = (re.compile(r"^X-Failed-Recipients:\s*<?([^\s<>;,]+@[^\s<>;,]+?)>?\s*$", re.I | re.M),
+              re.compile(r"Final-Recipient:\s*rfc822;\s*<?([^\s<>;,]+@[^\s<>;,]+?)>?\s*$", re.I | re.M),
+              re.compile(r"(?:wasn'?t|was not|couldn'?t be|could not be) delivered to\s+<?([^\s<>;,]+@[^\s<>;,]+?)>?[\s.,]",
+                         re.I))
+
+
+def is_bounce(sender: str, subject: str) -> bool:
+    return bool(BOUNCE_FROM.search(sender or "") and BOUNCE_SUBJECT.search(subject or ""))
+
+
+def bounced_to(raw: str) -> str:
+    """The address a bounce notice says couldn't be reached, or "" when it doesn't say."""
+    for rx in _FAILED_TO:
+        m = rx.search(raw or "")
+        if m:
+            return m.group(1).strip().rstrip(".").lower()
+    return ""
+
+
+def mark_bounced(settings, to: str, on: str = "") -> str:
+    """Marks every lead row with this address as bounced; the first business's name, or "" when it isn't one of ours."""
+    to, on = to.lower().strip(), on or uk_now().date().isoformat()
+    rows, name = st.rows_of(settings, st.OUTREACH), ""
+    for r in rows:
+        if str(r.get("email") or "").lower().strip() == to:
+            r["bounced"] = r.get("bounced") or on
+            name = name or r.get("name", "")
+    if name:
+        st.save(settings, st.OUTREACH, rows)
+    return name
+
+
+def watch_bounces(ctx) -> list[str]:
+    """New bounce notices in Alfred's inbox: each bounced lead is marked and noted. Headers first, so only the bounce
+    notices themselves are downloaded in full."""
+    s, b = ctx.settings, ctx.brain
+    try:
+        heads = alfred_mail._messages(s, 3, 60, False)
+    except Exception:
+        return []  # Gmail unreachable: next run
+    seen, notes = set(b.get("bounce.seen") or []), []
+    day = uk_now().date().isoformat()
+    for h in heads:
+        uid = getattr(h, "uid", 0)
+        if uid in seen or not is_bounce(str(h["From"] or ""), str(h["Subject"] or "")):
+            continue
+        seen.add(uid)
+        try:
+            full = alfred_mail._messages(s, 3, 1, True, only=uid)
+            raw = full[0].as_string() if full else ""
+        except Exception:
+            raw = ""
+        to = bounced_to(raw)
+        if not to:
+            continue
+        name = mark_bounced(s, to, day)
+        if not name:
+            continue  # not one of Vera's leads (one of the owner's own emails)
+        b.set(f"bounces.{day}", int(b.get(f"bounces.{day}") or 0) + 1)
+        notes.append(f"{name}'s email {to} bounced (the address doesn't exist), so they won't be emailed there again")
+    b.set("bounce.seen", sorted(seen)[-300:])
+    return notes
+
+
+def bounce_brake(brain, day: str) -> int:
+    """How many bounces stop first emails for the day (settings.bounce_brake, 3; 0 turns the brake off)."""
+    v = brain.get("settings.bounce_brake")
+    return 3 if v in (None, "") else int(v)
+
+
+def day_tally(brain, caps: dict, day: str) -> dict:
+    """Vera's day in numbers, for the HQ feed and for Atlas's morning: sent of each kind against its limit, how many
+    were held back and the three commonest reasons, and bounces."""
+    sent = {k: 0 for k in caps}
+    reasons: dict[str, int] = {}
+    held = 0
+    for e in brain.events_today("warden"):
+        t = e.get("text") or ""
+        if e.get("kind") == "win" and (e.get("data") or {}).get("type") in sent:
+            sent[e["data"]["type"]] += 1
+        elif t.startswith("held back the email to") or t.startswith("blocked the email to"):
+            held += 1
+            for why in hold_reasons(t):
+                reasons[why] = reasons.get(why, 0) + 1
+    top = sorted(reasons.items(), key=lambda kv: -kv[1])[:3]
+    return {"day": day, "sent": sent, "caps": dict(caps), "held": held, "top_reasons": top,
+            "bounces": int(brain.get(f"bounces.{day}") or 0)}
+
+
+def hold_reasons(text: str) -> list[str]:
+    if "Editor's note" in text:
+        return ["the AI editor said no"]
+    if text.startswith("blocked"):
+        return ["lead marked no, opted out or bounced"]
+    if "undeliverable" in text:
+        return ["the address can't receive mail"]
+    if "isn't loading" in text:
+        return ["the mock-up link wasn't loading"]
+    if "in the last 2 days" in text:
+        return ["already emailed in the last 2 days"]
+    rest = text.split(": ", 1)[1] if ": " in text else ""
+    return [re.sub(r"\s*\(.*$", "", r).strip() for r in rest.split(", ") if r.strip()] or ["other"]
+
+
+def tally_line(t: dict) -> str:
+    parts = [f"{t['sent'].get(k, 0)} of {t['caps'].get(k, 0)} {k}s" for k in t["caps"] if t["caps"].get(k)]
+    line = "Vera's day: " + (", ".join(parts) if parts else "no sending today") + f"; {t['held']} held back"
+    if t["top_reasons"]:
+        line += " (mostly: " + "; ".join(f"{why} x{n}" for why, n in t["top_reasons"]) + ")"
+    if t["bounces"]:
+        line += f"; {t['bounces']} bounced"
+    return line + "."
 
 
 # ---- answering replies (owner, 4 Dec 2026: the useful part of Sellbird, written for Vera) ------------------
