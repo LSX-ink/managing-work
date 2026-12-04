@@ -814,7 +814,8 @@ def _shopping_answer(said: str, settings: Settings) -> str | None:
         _CLEARED_SHOPPING.update(items=shopping.items(settings), at=time.monotonic())
         shopping.clear(settings)
         return f"Cleared the shopping list. That was {n} item{'s' if n != 1 else ''}. Say \"undo that\" if you didn't mean it."
-    if _SHOP_UNDO.match(said) and _CLEARED_SHOPPING["items"] and time.monotonic() - _CLEARED_SHOPPING["at"] < 600:
+    if _SHOP_UNDO.match(said) and _CLEARED_SHOPPING["items"] and time.monotonic() - _CLEARED_SHOPPING["at"] < 600 \
+            and _CLEARED_SHOPPING["at"] > _TICKED_TODO["at"]:
         back = _CLEARED_SHOPPING["items"]
         _CLEARED_SHOPPING.update(items=[], at=0.0)
         shopping.add(settings, back)
@@ -3490,6 +3491,11 @@ _TODO_COUNT = re.compile(_NAME + r"how many (?:things|jobs|items|tasks) (?:are )
                          + r"|how many (?:jobs|tasks|to[- ]?dos) (?:have I got|do I have)(?: left)?" + _END, re.I)
 _TODO_NEXT = re.compile(_NAME + r"(?:what(?:'s| is) (?:next|first|the next job|the first job|top) on " + _TODO
                         + r"|what should I do (?:next|first)|what(?:'s| is) (?:my )?next job)" + _END, re.I)
+_TODO_UNDO = re.compile(_NAME + r"(?:undo that|undo|I didn'?t (?:mean that|do that|finish (?:that|it))|put (?:it|that|them) back(?: on " + _TODO + r")?)" + _END, re.I)
+_TODO_UNTICK = re.compile(_NAME + r"(?:(?:untick|un-tick|uncheck) (?P<a>.+?)(?: on " + _TODO + r")?|I (?:haven'?t|have not|didn'?t) (?:done|do|finished|finish) (?P<b>.+?)(?: yet)?"
+                          r"|put (?P<c>.+?) back on " + _TODO + r")" + _END, re.I)
+_TODO_TOP = re.compile(_NAME + r"(?:(?:move|put|bump|stick) (?P<job>.+?) (?:to|at) the top of " + _TODO + r"|make (?P<job2>.+?) (?:the )?(?:top|first|next) (?:job|priority|thing)(?: on " + _TODO + r")?)" + _END, re.I)
+_TICKED_TODO: dict = {"jobs": [], "at": 0.0}  # so "undo that" can untick what was just ticked off
 _TODO_HAVE = re.compile(_NAME + r"(?:is (?P<job>.+?) on " + _TODO + r"|have I (?:put|added) (?P<job2>.+?) (?:on|to) " + _TODO + r")" + _END, re.I)
 
 
@@ -3531,8 +3537,31 @@ def _todo_answer(said: str, settings: Settings) -> str | None:
         todo.done(settings, [word])
         left = todo.open_items(settings)
         ticked = [j for j in open_now if j not in left] or [job]
+        _TICKED_TODO.update(jobs=[j for j in open_now if j not in left], at=time.monotonic())
         tail = "That's everything done!" if not left else f"{len(left)} job{'s' if len(left) != 1 else ''} left."
         return f"Ticked off {_said_list(ticked)}. {tail}"
+    if _TODO_UNDO.match(said) and _TICKED_TODO["jobs"] and time.monotonic() - _TICKED_TODO["at"] < 600 \
+            and _TICKED_TODO["at"] > _CLEARED_SHOPPING["at"]:
+        back = todo.undone(settings, _TICKED_TODO["jobs"])
+        _TICKED_TODO.update(jobs=[], at=0.0)
+        if back:
+            return f"Put {_said_list(back)} back on your to-do list."
+    if m := _TODO_UNTICK.match(said):
+        job = next(g for g in m.groups() if g).strip()
+        word = re.sub(r"^(?:the|my) ", "", job.lower())
+        back = todo.undone(settings, [word])
+        if back:
+            return f"Put {_said_list(back)} back on your to-do list."
+        if still := next((j for j in todo.open_items(settings) if word in j.lower()), None):
+            return f"{still[0].upper() + still[1:]} is still on your to-do list."
+        if not m.group("b"):
+            return f"I can't find {job} on your to-do list."
+    if m := _TODO_TOP.match(said):
+        job = (m.group("job") or m.group("job2")).strip()
+        moved = todo.to_top(settings, re.sub(r"^(?:the|my) ", "", job.lower()))
+        if moved:
+            return f"{moved[0].upper() + moved[1:]} is now first on your to-do list."
+        return f"I can't find {job} on your to-do list."
     if m := _TODO_HAVE.match(said):
         job = (m.group("job") or m.group("job2")).strip()
         found = [j for j in todo.open_items(settings) if job.lower() in j.lower() or j.lower() in job.lower()]
