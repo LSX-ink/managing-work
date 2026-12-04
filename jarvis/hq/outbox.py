@@ -1123,6 +1123,7 @@ def watch_bounces(ctx) -> list[str]:
         return []  # Gmail unreachable: next run
     seen, notes = set(b.get("bounce.seen") or []), []
     day = uk_now().date().isoformat()
+    done: set[str] = set()
     for h in heads:
         uid = getattr(h, "uid", 0)
         if uid in seen or not is_bounce(str(h["From"] or ""), str(h["Subject"] or "")):
@@ -1136,13 +1137,24 @@ def watch_bounces(ctx) -> list[str]:
         to = bounced_to(raw)
         if not to:
             continue
+        if to in done:
+            continue  # a second notice for the same address (4 Dec 2026: Zenith was counted twice)
+        done.add(to)
         name = mark_bounced(s, to, day)
         if not name:
             continue  # not one of Vera's leads (one of the owner's own emails)
-        b.set(f"bounces.{day}", int(b.get(f"bounces.{day}") or 0) + 1)
+        when = alfred_mail._when(h)
+        if when is None or when.date() == uk_now().date():  # only today's bounces count towards today's brake
+            today = set(b.get(f"bounced.{day}") or [])  # 4 Dec 2026: older notices filled the first day's count
+            b.set(f"bounced.{day}", sorted(today | {to}))
         notes.append(f"{name}'s email {to} bounced (the address doesn't exist), so they won't be emailed there again")
     b.set("bounce.seen", sorted(seen)[-300:])
     return notes
+
+
+def bounces_on(brain, day: str) -> int:
+    """Different addresses whose bounce notice arrived that day."""
+    return len(brain.get(f"bounced.{day}") or [])
 
 
 def bounce_brake(brain, day: str) -> int:
@@ -1168,7 +1180,7 @@ def day_tally(brain, caps: dict, day: str) -> dict:
     top = sorted(reasons.items(), key=lambda kv: -kv[1])[:3]
     notes = [e.get("text") or "" for e in brain.events_today("warden")]
     return {"day": day, "sent": sent, "caps": dict(caps), "held": held, "top_reasons": top,
-            "bounces": int(brain.get(f"bounces.{day}") or 0),
+            "bounces": bounces_on(brain, day),
             "replies": sum(1 for t in notes if "REPLIED, answer them" in t),
             "opt_outs": sum(1 for t in notes if "opted out (never contacted again)" in t)}
 
