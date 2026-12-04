@@ -1424,3 +1424,30 @@ def test_clearing_the_shopping_list_and_swapping_an_item(tmp_path):
     assert ask("start a new shopping list").startswith("Cleared the shopping list. That was 1 item.")
     assert ask("undo that") == "Put the shopping list back: tea."
     assert ask("undo that") is None  # nothing left to bring back
+
+
+def test_to_do_untick_undo_and_move_to_the_top(tmp_path):
+    import shopping
+    import todo
+    from brain import instant_answer, tidy_request
+    en = Settings(speech_lang="en-GB", memory_dir=str(tmp_path))
+    ask = lambda said: instant_answer(tidy_request(said), en)
+    todo.add(en, ["call the bank", "book the MOT", "pay the window cleaner"])
+    assert ask("tick off call the bank").startswith("Ticked off call the bank.")
+    assert ask("undo that") == "Put call the bank back on your to-do list."
+    assert todo.open_items(en) == ["call the bank", "book the MOT", "pay the window cleaner"]
+    assert ask("I've done the MOT").startswith("Ticked off book the MOT.")
+    assert ask("Alfred, I haven't done the MOT yet") == "Put book the MOT back on your to-do list."
+    assert ask("I haven't done the bank") == "Call the bank is still on your to-do list."
+    assert ask("untick the dentist") == "I can't find the dentist on your to-do list."
+    assert ask("move pay the window cleaner to the top of my to-do list") == "Pay the window cleaner is now first on your to-do list."
+    assert todo.open_items(en)[0] == "pay the window cleaner"
+    assert ask("what's next on my to-do list") == "Next on your to-do list: pay the window cleaner."
+    assert ask("make the MOT the top priority") == "Book the MOT is now first on your to-do list."
+    assert ask("move the dentist to the top of my to-do list") == "I can't find the dentist on your to-do list."
+    # "undo that" goes to whichever was done last: the shopping list here
+    ask("tick off call the bank")
+    shopping.add(en, ["milk"])
+    assert ask("clear the shopping list").startswith("Cleared the shopping list.")
+    assert ask("undo that") == "Put the shopping list back: milk."
+    assert "call the bank" not in todo.open_items(en)
