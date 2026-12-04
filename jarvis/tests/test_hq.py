@@ -342,9 +342,10 @@ def test_free_offer_only_for_weak_websites_and_needs_its_lines():
     good = {**weak, "audit": {"grade": "good", "problems": []}}
     assert not outbox.weak_site(good)
     assert not outbox.weak_site({"name": "No Site"})
-    body = "Hi,\n\nfree, portfolio, first 100 businesses.\n\nAlfred\n\nDon't want emails from us? Reply STOP."
-    assert outbox.rule_check("A free new website for Ace", body, "", True, free=True) == []
-    assert "the portfolio condition" in outbox.rule_check("s", body.replace("portfolio", "x"), "", True, free=True)
+    body = ("Hi,\n\nWe'd rebuild it as part of our care plan, from £20 a month. No contract, cancel any time.\n\n"
+            "Alfred\n\nDon't want emails from us? Reply STOP.")
+    assert outbox.rule_check("A new website for Ace", body, "", True, free=True) == []
+    assert "the care plan price" in outbox.rule_check("s", body.replace("£20", "£x"), "", True, free=True)
     assert outbox.YES_WORDS.search("Yes please!") and not outbox.YES_WORDS.search("No thanks, yes we have one")
 
 
