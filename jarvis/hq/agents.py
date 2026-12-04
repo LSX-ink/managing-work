@@ -1454,7 +1454,7 @@ async def _vet_and_send(ctx: Ctx, p: dict | None, name: str, to: str, subject: s
     from hq import cloud_backup
     if cloud_backup.enabled(b) and await cloud_backup.in_reserve(ctx, to):  # only its claim may send it: never twice
         return f"held back {name} (already checked and waiting in the cloud reserve)"
-    problems = outbox.rule_check(subject, body, link, first, free)
+    problems = outbox.rule_check(subject, body, link, first, free, name=name)
     wrong = outbox.name_problem(body, name)
     if wrong:
         problems.append(wrong)
