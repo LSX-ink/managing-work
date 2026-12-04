@@ -861,7 +861,8 @@ def name_problem(body: str, name: str) -> str:
     return f"the business name ({_base_name({'name': name})}) isn't in the email"
 
 
-def rule_check(subject: str, body: str, link: str, first: bool, free: bool = False, care: bool = False) -> list[str]:
+def rule_check(subject: str, body: str, link: str, first: bool, free: bool = False, care: bool = False,
+               name: str = "") -> list[str]:
     must = CARE_MUST if care else FREE_MUST if free else MUST  # free offer and care offer: no mock-up or payment terms
     problems = [why for text, why in must if text.lower() not in body.lower()]
     problems += [why for rx, why in NEVER if rx.search(body) or rx.search(subject)]
@@ -873,7 +874,7 @@ def rule_check(subject: str, body: str, link: str, first: bool, free: bool = Fal
         problems.append("a missing or overlong subject")
     if len(body) > 3000:
         problems.append("it's too long")
-    return problems + spam_problems(subject, body)
+    return problems + spam_problems(subject, body, name)
 
 
 # 4 Dec 2026 ("make Vera better"): words and habits that send a cold email to the spam folder, which would hurt Alfred's
@@ -889,14 +890,17 @@ SPAMMY = [
 MAX_LINKS = 6
 
 
-def spam_problems(subject: str, body: str) -> list[str]:
+def spam_problems(subject: str, body: str, name: str = "") -> list[str]:
     """Why this email would look like spam to Gmail or Outlook, or [] when it reads like a real person wrote it."""
     out = []
     for rx, why in SPAMMY:
         m = rx.search(subject) or rx.search(body)
         if m:
             out.append(f"{why} (\"{m.group(0).strip()}\")")
-    letters = [c for c in subject if c.isalpha()]
+    own = subject  # the business's own name doesn't count as shouting (4 Dec 2026: "FIDELITY FENCE AND PAVERS L.L.C.")
+    for n in {name, _base_name({"name": name}) if name else ""} - {""}:
+        own = re.sub(re.escape(n), " ", own, flags=re.I)
+    letters = [c for c in own if c.isalpha()]
     if len(letters) >= 12 and sum(c.isupper() for c in letters) / len(letters) > 0.6:
         out.append("a SHOUTING subject in capitals")
     if len(re.findall(r"https?://", body)) > MAX_LINKS:

@@ -732,6 +732,9 @@ def test_vera_spots_spammy_emails():
     assert any("click here" in p.lower() for p in outbox.spam_problems("Hi", good + "\nClick here"))
     assert any("!!" in p for p in outbox.spam_problems("Your new site!!", good))
     assert any("SHOUTING" in p for p in outbox.spam_problems("A FREE WEBSITE FOR YOU NOW", good))
+    shop = "FIDELITY FENCE AND PAVERS L.L.C."  # a business that writes its own name in capitals isn't shouting
+    assert outbox.spam_problems(f"A free new website for {shop}", good, shop) == []
+    assert outbox.spam_problems("A FREE NEW WEBSITE FOR YOU", good, shop) != []
     assert any("shortened" in p for p in outbox.spam_problems("Hi", good + " https://bit.ly/abc"))
     assert any("links" in p for p in outbox.spam_problems("Hi", good + " https://a.com" * 7))
     assert "spam-filter wording" in ", ".join(outbox.rule_check("Hi", good + " Act now", link, True))
