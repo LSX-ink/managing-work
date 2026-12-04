@@ -901,7 +901,7 @@ async def warden(ctx: Ctx) -> str:
     else:  # owner, 9 Nov 2026: "you don't send follow ups during weekday, only weekend"
         caps["follow-up"] = 0
     day = now.date().isoformat()
-    brake, bounces = outbox.bounce_brake(b, day), int(b.get(f"bounces.{day}") or 0)
+    brake, bounces = outbox.bounce_brake(b, day), outbox.bounces_on(b, day)
     if brake and bounces >= brake and caps["first email"]:  # 4 Dec 2026: protect Alfred's Gmail from a bad batch
         caps["first email"] = 0
         if not b.get(f"warden.braked.{day}"):

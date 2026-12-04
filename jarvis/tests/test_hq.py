@@ -765,7 +765,7 @@ def test_bounce_notices_mark_the_lead_and_block_it(tmp_path, monkeypatch):
     notes = outbox.watch_bounces(ctx)
     assert len(notes) == 1 and "Gone Barbers" in notes[0] and rows[st.OUTREACH][0]["bounced"]
     assert outbox.watch_bounces(ctx) == []  # the same notice isn't counted twice
-    assert b.get(f"bounces.{outbox.uk_now().date().isoformat()}") == 1
+    assert outbox.bounces_on(b, outbox.uk_now().date().isoformat()) == 1
     assert "bounced" in outbox.blocked(None, "info@gone-barbers.co.uk", "Gone Barbers")
     monkeypatch.setattr("kinetic_outreach.due_rows", lambda s: rows[st.OUTREACH])
     assert agents._due_by_email(None) == []  # no follow-up to a dead address
@@ -802,7 +802,7 @@ def test_vera_day_tally_for_atlas(tmp_path):
     b.log("warden", "held back the email to C. Editor's note: wrong town", "warn")
     b.log("warden", "held back the email to D. Editor's note: odd claim", "warn")
     b.log("warden", "held back the email to E: the opt-out line, spam-filter wording (\"click here\")", "warn")
-    b.set(f"bounces.{day}", 1)
+    b.set(f"bounced.{day}", ["x@y.com"])
     t = outbox.day_tally(b, {"first email": 30, "follow-up": 0}, day)
     assert t["sent"] == {"first email": 2, "follow-up": 0} and t["held"] == 3 and t["bounces"] == 1
     assert t["top_reasons"][0] == ("the AI editor said no", 2)
@@ -891,3 +891,34 @@ def test_vera_week_health(tmp_path):
 def test_sentinel_gmail_note():
     from hq import agents
     assert "app password" in agents.health_note("gmail_login", False, None)
+
+
+def test_bounce_brake_counts_only_todays_different_addresses(tmp_path, monkeypatch):
+    import email
+    import email.policy
+    from datetime import datetime, timedelta
+    from types import SimpleNamespace
+    import alfred_mail
+    import kinetic_store as st
+    from hq import agents, outbox
+    rows = {st.OUTREACH: [{"name": n, "email": f"info@{n}.com", "status": "contacted"} for n in ("a", "b", "c")]}
+    monkeypatch.setattr(st, "rows_of", lambda s, name: rows.get(name, []))
+    monkeypatch.setattr(st, "save", lambda s, name, r: None)
+    now = datetime.now().astimezone()
+
+    def notice(uid, to, when):
+        m = email.message_from_string(
+            f"From: mailer-daemon@googlemail.com\nSubject: Delivery Status Notification (Failure)\n"
+            f"Date: {email.utils.format_datetime(when)}\nX-Failed-Recipients: {to}\n\nfailed\n",
+            policy=email.policy.default)
+        m.uid = uid
+        return m
+    msgs = [notice(1, "info@a.com", now), notice(2, "info@a.com", now),  # the same address twice
+            notice(3, "info@b.com", now - timedelta(days=2)),            # an older bounce
+            notice(4, "info@c.com", now)]
+    monkeypatch.setattr(alfred_mail, "_messages",
+                        lambda s, d, l, w, after_uid=0, only=None: [m for m in msgs if not only or m.uid == only])
+    b = Brain(tmp_path / "brain.db")
+    notes = outbox.watch_bounces(agents.Ctx(SimpleNamespace(), b, None))
+    assert len(notes) == 3  # a, b and c each marked once
+    assert outbox.bounces_on(b, outbox.uk_now().date().isoformat()) == 2  # only today's: a and c
