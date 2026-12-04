@@ -22,6 +22,7 @@ import asyncio
 import email.utils
 import json
 import math
+import os
 import re
 import subprocess
 import time
@@ -93,6 +94,58 @@ def on_pace(cap: int, now: datetime) -> int:
 
 def good_address(addr: str, website: str = "") -> bool:
     return bool(addr and alfred_mail.EMAIL_ADDR.match(addr) and not BAD_ADDRESS.search(addr))
+
+
+# Owner, 4 Dec 2026 (idea borrowed from Sellbird): check an address can really receive mail before Vera sends, for
+# free: a public DNS lookup for the domain's mail server, no paid checker. A lookup that fails (no internet, a
+# hiccup) never holds an email back; only a clear "no such domain" or "no mail server" does.
+THROWAWAY = {"mailinator.com", "guerrillamail.com", "10minutemail.com", "tempmail.com", "temp-mail.org",
+             "yopmail.com", "trashmail.com", "sharklasers.com", "getnada.com", "dispostable.com"}
+_DNS = "https://cloudflare-dns.com/dns-query"
+_domain_seen: dict[str, tuple[float, str]] = {}
+
+
+def _dns(name: str, kind: str) -> dict | None:
+    import httpx
+    try:
+        r = httpx.get(_DNS, params={"name": name, "type": kind}, headers={"accept": "application/dns-json"},
+                      timeout=8)
+        return r.json() if r.status_code == 200 else None
+    except Exception:
+        return None
+
+
+def _domain_problem(domain: str) -> str:
+    mx = _dns(domain, "MX")
+    if mx is None:
+        return ""  # couldn't check: let it through rather than drop a good lead
+    if mx.get("Status") == 3:
+        return f"{domain} doesn't exist"
+    if any(a.get("type") == 15 for a in mx.get("Answer") or []):
+        return ""
+    a = _dns(domain, "A")  # no MX record: mail still goes to the domain itself if it has an address
+    if a is None or any(x.get("type") == 1 for x in a.get("Answer") or []):
+        return ""
+    return f"{domain} has no mail server"
+
+
+def address_problem(addr: str) -> str:
+    """Why this address can't receive our email, or "" when it looks real (or couldn't be checked)."""
+    addr = (addr or "").strip().lower()
+    if not good_address(addr):
+        return "not a usable email address"
+    domain = addr.rsplit("@", 1)[1]
+    if domain in THROWAWAY:
+        return "a throwaway inbox"
+    if os.environ.get("JARVIS_EMAIL_DNS_CHECK", "true").lower() == "false":
+        return ""
+    now = time.time()
+    hit = _domain_seen.get(domain)
+    if hit and now - hit[0] < 86400:
+        return hit[1]
+    why = _domain_problem(domain)
+    _domain_seen[domain] = (now, why)
+    return why
 
 
 def pick_address(emails: list[str], website: str) -> str:

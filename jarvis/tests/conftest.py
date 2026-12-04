@@ -16,6 +16,8 @@ os.environ["JARVIS_ALFRED_MEM"] = "false"
 os.environ["JARVIS_AUTO_LEARN"] = "false"
 # Nor record Kinetic mock-up videos with a real browser (the video tests switch it on with fakes).
 os.environ["JARVIS_KINETIC_VIDEO"] = "false"
+# Nor look up mail servers on the internet before an email (the address tests switch it on with fakes).
+os.environ["JARVIS_EMAIL_DNS_CHECK"] = "false"
 # Nor touch the real memory folder (saved conversation, facts, reminders).
 os.environ["JARVIS_MEMORY_DIR"] = tempfile.mkdtemp(prefix="jarvis-test-memory-")
 
