@@ -1026,6 +1026,14 @@ def watch_replies(ctx) -> list[str]:
         if not row:
             continue
         text = alfred_mail.body_text(msg)[:1500]
+        if auto_reply(msg, text):  # 4 Dec 2026: an out-of-office isn't a reply; the follow-ups carry on
+            uid = getattr(msg, "uid", 0)
+            seen = set(ctx.brain.get("ooo.seen") or [])
+            if uid not in seen:
+                ctx.brain.set("ooo.seen", sorted(seen | {uid})[-300:])
+                notes.append(f"{row['name']} sent an automatic reply (out of office), so it doesn't count as a reply: "
+                             "their follow-ups carry on")
+            continue
         status = "opted out" if OPT_OUT_WORDS.search(text.split("On ")[0][:400]) else "replied"
         tracker.track(s, row["name"], None, status)
         tracker.sync_prospect(s, next(r for r in st.rows_of(s, st.OUTREACH) if r["name"] == row["name"]))
@@ -1043,6 +1051,26 @@ def watch_replies(ctx) -> list[str]:
             note += f" [{kind}]" + (f" Suggested answer: {draft}" if draft else "")
         notes.append(note)
     return notes
+
+
+AUTO_SUBJECT = re.compile(r"^\s*(automatic reply|auto[- ]?reply|autoreply|out of (?:the )?office|away from (?:the )?office|"
+                          r"on (?:annual )?leave|on holiday|auto[- ]?response|automated response)\b|"
+                          r"\bout of (?:the )?office\b", re.I)
+AUTO_BODY = re.compile(r"this is an auto(?:mated|matic)[- ](?:reply|response|message)|"
+                       r"\bauto[- ]?reply\b|i am (?:currently )?out of (?:the )?office|i'?m (?:currently )?out of (?:the )?office",
+                       re.I)
+
+
+def auto_reply(msg, text: str = "") -> bool:
+    """An out-of-office or other automatic answer, not a person replying (the mail headers say so, or the subject or
+    first lines do). Before 4 Dec 2026 these stopped a lead's follow-ups as if they had answered."""
+    auto = str(msg.get("Auto-Submitted") or "").strip().lower()
+    if auto and auto != "no":
+        return True
+    if msg.get("X-Autoreply") or msg.get("X-Autorespond") or \
+            str(msg.get("Precedence") or "").strip().lower() in ("auto_reply", "auto-reply"):
+        return True
+    return bool(AUTO_SUBJECT.search(str(msg.get("Subject") or "")) or AUTO_BODY.search((text or "")[:400]))
 
 
 # ---- bounces (4 Dec 2026, "make Vera better") ------------------------------------------------------------------
@@ -1138,8 +1166,39 @@ def day_tally(brain, caps: dict, day: str) -> dict:
             for why in hold_reasons(t):
                 reasons[why] = reasons.get(why, 0) + 1
     top = sorted(reasons.items(), key=lambda kv: -kv[1])[:3]
+    notes = [e.get("text") or "" for e in brain.events_today("warden")]
     return {"day": day, "sent": sent, "caps": dict(caps), "held": held, "top_reasons": top,
-            "bounces": int(brain.get(f"bounces.{day}") or 0)}
+            "bounces": int(brain.get(f"bounces.{day}") or 0),
+            "replies": sum(1 for t in notes if "REPLIED, answer them" in t),
+            "opt_outs": sum(1 for t in notes if "opted out (never contacted again)" in t)}
+
+
+def week_health(brain, today) -> dict | None:
+    """The last 7 days of Vera's tallies added up, with bounces, replies and opt-outs per 100 emails: the numbers
+    Gmail itself watches. Bounces over 2 in 100 or opt-outs over 3 in 100 mean the lead list or the wording needs a
+    look before the account gets flagged."""
+    from datetime import timedelta
+    days = [brain.get(f"warden.tally.{(today - timedelta(days=i)).isoformat()}") for i in range(7)]
+    days = [d for d in days if d]
+    if not days:
+        return None
+    sent = sum(sum(d["sent"].values()) for d in days)
+    out = {"days": len(days), "sent": sent}
+    for k in ("bounces", "replies", "opt_outs"):
+        n = sum(int(d.get(k) or 0) for d in days)
+        out[k] = n
+        out[f"{k}_per_100"] = round(100 * n / sent, 1) if sent else 0.0
+    out["warning"] = sent >= 20 and (out["bounces_per_100"] > 2 or out["opt_outs_per_100"] > 3)
+    return out
+
+
+def week_line(w: dict) -> str:
+    line = (f"Vera's week: {w['sent']} emails sent; per 100 emails, {w['replies_per_100']} replies, "
+            f"{w['bounces_per_100']} bounces and {w['opt_outs_per_100']} opt-outs.")
+    if w["warning"]:
+        line += (" That's high enough for Gmail to start treating Alfred's emails as spam: worth checking the "
+                 "newest leads and the wording.")
+    return line
 
 
 def hold_reasons(text: str) -> list[str]:

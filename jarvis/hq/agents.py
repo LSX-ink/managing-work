@@ -158,7 +158,19 @@ def pc_checks(b: Brain, home: Path | None = None, live: Path | None = None) -> d
     return out
 
 
+def gmail_ok(s) -> bool:
+    import alfred_mail
+    try:
+        alfred_mail._unread(s)
+        return True
+    except Exception:
+        return False
+
+
 def health_note(k: str, ok: bool, b: Brain) -> str:
+    if k == "gmail_login":
+        return ("Alfred's Gmail log-in works again" if ok else
+                "Alfred's Gmail won't log in, so Vera can't send or read replies: the app password may need renewing")
     if k == "disk_space":
         return ("the PC has room again" if ok else
                 f"the PC is low on disk space: {b.get('health.disk_free_gb')} GB free (under {MIN_FREE_GB} GB slows "
@@ -201,6 +213,12 @@ async def guardian(ctx: Ctx) -> str:
         "alfred_email": bool(s.alfred_email_app_password),
     }
     checks.update(await asyncio.to_thread(pc_checks, b))  # 4 Dec 2026: disk space and the website's file count
+    if s.alfred_email_app_password:  # 4 Dec 2026: a broken Gmail log-in stops Vera silently, so try it every 30 minutes
+        if time.time() - float(b.get("health.gmail_checked") or 0) > 1800:
+            checks["gmail_login"] = await asyncio.to_thread(gmail_ok, s)
+            b.set("health.gmail_checked", time.time())
+        else:
+            checks["gmail_login"] = b.get("health.gmail_login", True)
     last_ai = b.get("health.ai_checked", 0)
     if time.time() - last_ai > 1800:  # the free AI itself, every 30 minutes
         try:
@@ -943,6 +961,11 @@ def tally_day(ctx: Ctx, now) -> dict | None:
     t = outbox.day_tally(b, caps, day)
     b.set(f"warden.tally.{day}", t)
     b.log("warden", outbox.tally_line(t), "info", {"type": "tally"})
+    if now.weekday() == 6:  # Sunday evening: the week's sender health (4 Dec 2026)
+        w = outbox.week_health(b, now.date())
+        if w:
+            b.set("warden.week", w)
+            b.log("warden", outbox.week_line(w), "warn" if w["warning"] else "info", {"type": "week"})
     return t
 
 
