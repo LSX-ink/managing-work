@@ -37,3 +37,5 @@ python-docx>=1.1
 openpyxl>=3.1
 python-pptx>=1.0
 pypdf>=5.0
+# 4 Dec 2026: opentelemetry-api 1.46.0 breaks fastapi 0.165 (get_logger() TypeError on every web request)
+opentelemetry-api<1.46
