@@ -127,6 +127,49 @@ def ask_claude_cli(prompt: str) -> str:
 
 # ---------------------------------------------------------------- the agents' work
 
+MIN_FREE_GB = 10          # under this the PC struggles (30 Nov 2026: a test failed for low disk space)
+SITE_FILE_LIMIT = 20000   # Cloudflare Pages refuses a deploy with more files than this
+SITE_FILE_WARN = 18000
+
+
+def site_files(folder: Path) -> int:
+    import os
+    return sum(len(files) for _, _, files in os.walk(folder))
+
+
+def pc_checks(b: Brain, home: Path | None = None, live: Path | None = None) -> dict:
+    """Disk space every run; the website folder's file count once an hour (it's a big folder). Only the checks that
+    apply on this machine are returned."""
+    import shutil
+    from hq import outbox
+    out = {}
+    try:
+        free = shutil.disk_usage(home or Path.home()).free / 1e9
+        b.set("health.disk_free_gb", round(free, 1))
+        out["disk_space"] = free >= float(b.get("settings.min_free_gb") or MIN_FREE_GB)
+    except OSError:
+        pass
+    live = live or outbox.LIVE
+    if live.exists():
+        if time.time() - float(b.get("health.site_files_checked") or 0) > 3600:
+            b.set("health.site_files", site_files(live))
+            b.set("health.site_files_checked", time.time())
+        out["website_size"] = int(b.get("health.site_files") or 0) < SITE_FILE_WARN
+    return out
+
+
+def health_note(k: str, ok: bool, b: Brain) -> str:
+    if k == "disk_space":
+        return ("the PC has room again" if ok else
+                f"the PC is low on disk space: {b.get('health.disk_free_gb')} GB free (under {MIN_FREE_GB} GB slows "
+                "renders and can stop the tests)")
+    if k == "website_size":
+        return ("the website is back under the file warning" if ok else
+                f"the website has {b.get('health.site_files'):,} files, close to Cloudflare's {SITE_FILE_LIMIT:,} limit: "
+                "new mock-ups will soon fail to go online")
+    return f"{k.replace('_', ' ')} is {'back up' if ok else 'DOWN'}"
+
+
 async def guardian(ctx: Ctx) -> str:
     """Checks every part of the machine is up and says when something changes."""
     s, b, http = ctx.settings, ctx.brain, ctx.http
@@ -157,6 +200,7 @@ async def guardian(ctx: Ctx) -> str:
         "instagram": bool(s.instagram_token),
         "alfred_email": bool(s.alfred_email_app_password),
     }
+    checks.update(await asyncio.to_thread(pc_checks, b))  # 4 Dec 2026: disk space and the website's file count
     last_ai = b.get("health.ai_checked", 0)
     if time.time() - last_ai > 1800:  # the free AI itself, every 30 minutes
         try:
@@ -171,7 +215,7 @@ async def guardian(ctx: Ctx) -> str:
         before = b.get(f"health.{k}")
         b.set(f"health.{k}", ok)
         if before is not None and before != ok:
-            b.log("guardian", f"{k.replace('_', ' ')} is {'back up' if ok else 'DOWN'}", "win" if ok else "error")
+            b.log("guardian", health_note(k, ok, b), "win" if ok else "error")
     down = [k for k, ok in checks.items() if not ok]
     return "all systems go" if not down else "needs attention: " + ", ".join(down)
 
@@ -761,11 +805,15 @@ async def ceo(ctx: Ctx) -> str:
         "leads_total": b.get("leads.total"),
         "yesterday": [e["text"] for e in b.events(limit=40) if e["kind"] in ("win", "warn", "error")][-20:],
         "trade_of_the_week": _trade(b),
+        # 4 Dec 2026: yesterday's emails in numbers, and the PC's own health warnings
+        "vera_yesterday": b.get(f"warden.tally.{(date.today() - timedelta(days=1)).isoformat()}"),
+        "pc_disk_free_gb": b.get("health.disk_free_gb"),
+        "website_files": b.get("health.site_files"),
     }
     prompt = ("You are the CEO agent of Kinetic Web Designs, a small UK web design agency selling websites "
               "(Starter £395, Business £895, Online shop £1,595, Shopify redesign £595, setup £995) worldwide. "
-              "Vera (quality control) checks and sends up to 15 cold emails a day; the owner sends 10 to 20 "
-              "Instagram/WhatsApp DMs a day by hand and posts 2 videos a day at 6pm. "
+              "Vera (quality control) checks and sends the cold emails: new ones Monday to Friday, follow-ups only at "
+              "the weekend; the owner sends about 25 Instagram DMs a day by hand and posts videos at 6pm. "
               "From this snapshot of the business brain, write exactly 3 short, concrete priorities for today "
               "(one line each, numbered, plain English, most money-making first), then one line on the biggest risk. "
               "No preamble.\n\nSnapshot:\n" + json.dumps(snapshot, default=str)[:6000])
@@ -801,6 +849,8 @@ async def warden(ctx: Ctx) -> str:
         if "REPLIED" in note:  # owner, 13 Nov 2026: "Alert me on replies" - every email reply reaches the phone
             import alerts
             await alerts.push(s, f"Email reply: {note}", "lead")
+    for note in await asyncio.to_thread(outbox.watch_bounces, ctx):  # 4 Dec 2026: dead addresses never again
+        b.log("warden", note, "warn")
     from hq import cloud_backup
     try:  # what the cloud sent while the PC was away is counted before anything else goes
         await cloud_backup.sync(ctx)
@@ -812,6 +862,8 @@ async def warden(ctx: Ctx) -> str:
     if outbox.in_hours(now):
         for note in await _send_manual(ctx):
             b.log("warden", note, "win" if note.startswith("checked and sent") else "info")
+    if not outbox.in_hours(now) and now.hour >= 17:
+        tally_day(ctx, now)
     if not outbox.in_hours(now) and not catch_up:  # out mid-day, "carry on": finish the day's limit this evening
         if 17 <= now.hour < 21:  # the evening: tomorrow's emails are checked and put in the cloud reserve
             try:
@@ -830,6 +882,20 @@ async def warden(ctx: Ctx) -> str:
         caps["first email"] = 0
     else:  # owner, 9 Nov 2026: "you don't send follow ups during weekday, only weekend"
         caps["follow-up"] = 0
+    day = now.date().isoformat()
+    brake, bounces = outbox.bounce_brake(b, day), int(b.get(f"bounces.{day}") or 0)
+    if brake and bounces >= brake and caps["first email"]:  # 4 Dec 2026: protect Alfred's Gmail from a bad batch
+        caps["first email"] = 0
+        if not b.get(f"warden.braked.{day}"):
+            b.set(f"warden.braked.{day}", True)
+            note = (f"{bounces} emails bounced today, so I've stopped new emails until tomorrow to protect Alfred's "
+                    "Gmail. Follow-ups and replies carry on as normal.")
+            b.log("warden", note, "warn")
+            try:
+                import alerts
+                await alerts.push(s, note, "lead")
+            except Exception:
+                pass
     sent ={k: outbox.sent_today_of(ctx, k) for k in caps}
     await _daily_send_watch(ctx, now, sum(sent.values()))  # any email today counts
     # owner, 30 Nov 2026: "Never send follow-ups Monday to Friday, even as a backup" (the 12:00 backup was removed)
@@ -862,6 +928,22 @@ async def warden(ctx: Ctx) -> str:
     except Exception as exc:
         b.set("cloud.last_error", repr(exc)[:200])
     return "; ".join(done)
+
+
+def tally_day(ctx: Ctx, now) -> dict | None:
+    """Once, after sending hours: Vera's day in numbers (sent against limits, holds and why, bounces), in the HQ feed and
+    kept for Atlas's morning priorities (4 Dec 2026)."""
+    from hq import outbox
+    b, day = ctx.brain, now.date().isoformat()
+    if b.get(f"warden.tally.{day}"):
+        return None
+    caps = b.get(f"warden.caps.{day}") or {}
+    if not caps:
+        return None  # Vera didn't send today (auto-send off, or the PC was off): nothing to sum up
+    t = outbox.day_tally(b, caps, day)
+    b.set(f"warden.tally.{day}", t)
+    b.log("warden", outbox.tally_line(t), "info", {"type": "tally"})
+    return t
 
 
 async def _send_manual(ctx: Ctx) -> list[str]:
@@ -1292,7 +1374,7 @@ def _due_by_email(s) -> list[dict]:
     import kinetic_outreach as tracker
     rows, seen = [], set()
     for r in tracker.due_rows(s):  # one follow-up per inbox, even when two branches share it
-        if r.get("channel") == "email" and r.get("email") and r["email"].lower() not in seen:
+        if r.get("channel") == "email" and r.get("email") and r["email"].lower() not in seen and not r.get("bounced"):
             seen.add(r["email"].lower())
             rows.append(r)
     return rows
@@ -1330,6 +1412,13 @@ async def _vet_and_send(ctx: Ctx, p: dict | None, name: str, to: str, subject: s
             b.set(f"skip.{p['id']}", "failed checks: " + ", ".join(problems))
         b.log("warden", f"held back the email to {name}: " + ", ".join(problems), "warn")
         return f"held back {name}"
+    dead = await outbox.link_problem(ctx.http, link)
+    if dead:  # 4 Dec 2026: not skipped for good; it's tried again once the page is back
+        today = outbox.uk_now().date().isoformat()
+        if b.get(f"deadlink.{to.lower()}") != today:
+            b.set(f"deadlink.{to.lower()}", today)
+            b.log("warden", f"held back the email to {name}: {dead}", "warn")
+        return f"held back {name} ({dead})"
     facts = p or {"name": name, "country": (row or {}).get("country", ""),
                   "first_email_sent": (row or {}).get("contacted", ""), "messages_so_far": (row or {}).get("messages", 0),
                   **({"made_them_an_updated_mockup": True} if updated else {}),
