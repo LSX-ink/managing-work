@@ -310,7 +310,8 @@ def test_the_shopping_list_is_handled_instantly(tmp_path):
     assert instant_answer("What's on my shopping list, Alfred?", en) == "On the list: milk and some bread."
     assert shopping.items(en) == ["milk", "some bread"]
     assert instant_answer("add a meeting to my calendar", en) is None
-    assert instant_answer("clear the shopping list", en) is None  # emptying it stays with Claude
+    assert instant_answer("clear the shopping list", en).startswith("Cleared the shopping list. That was 2 items.")
+    assert instant_answer("undo that", en) == "Put the shopping list back: milk and some bread."
 
 
 def test_simple_sums_are_worked_out_instantly():
@@ -949,7 +950,7 @@ def test_shopping_checks_weekday_and_later_reminders_are_instant(tmp_path):
     assert instant_answer("is milk on the shopping list", en) == "No, milk isn't on the list."
     assert instant_answer("have I got bread on my shopping list", en) == "Yes, bread is on the list."
     assert instant_answer("how many things on my shopping list", en) == "There are 2 items on the list."
-    assert instant_answer("clear the shopping list", en) is None  # emptying it stays with Claude
+    assert instant_answer("clear the shopping list", en).endswith("Say \"undo that\" if you didn't mean it.")  # undoable for 10 minutes
     assert instant_answer("when is my next reminder", en) == "No reminders are set."
     said = instant_answer("remind me on Friday at 9 am to pay rent", en)
     assert said.startswith("I'll remind you ") and said.endswith("at 09:00: pay rent.")
@@ -1351,3 +1352,102 @@ def test_tomorrow_in_the_small_hours_means_the_coming_morning(tmp_path):
     assert not small_hours_morning(dt.datetime(2026, 11, 29, 22, 0), dt.datetime(2026, 11, 29, 23, 0))
     said = _alarm_answer("set an alarm for 7 am tomorrow", en, late)
     assert "Monday" in said or "today" in said, said
+
+
+def test_reminders_for_today_or_tomorrow_and_clearing_them(tmp_path):
+    import datetime as dt
+    import reminders
+    from brain import _reminders_by_day, instant_answer
+    en = Settings(speech_lang="en-GB", memory_dir=str(tmp_path))
+    morning = dt.datetime(2026, 11, 30, 8, 0)
+    for at, text in (("2026-11-30 12:00", "call Mum"), ("2026-11-30 19:30", "bins out"),
+                     ("2026-12-01 09:00", "pay rent"), ("2026-12-01 06:00", "Your alarm")):
+        reminders.add(en, at, text, now=morning)
+    assert _reminders_by_day("what reminders have I got today?", en, morning) == "2 reminders today: 12:00 call Mum; 19:30 bins out."
+    assert _reminders_by_day("any reminders tonight", en, morning) == "1 reminder tonight: 19:30 bins out."
+    assert _reminders_by_day("what are my reminders tomorrow", en, morning) == "2 reminders tomorrow: 06:00 alarm; 09:00 pay rent."
+    assert _reminders_by_day("what reminders do I have this morning", en, morning) == "No reminders this morning."
+    assert _reminders_by_day("cancel all my reminders tomorrow", en, morning) == "Cancelled 1 reminder tomorrow. Your alarms are still set."
+    assert _reminders_by_day("clear all reminders", en, morning) == "Cancelled 2 reminders. Your alarms are still set."
+    assert [r["text"] for r in reminders.load(en)] == ["Your alarm"]
+    assert _reminders_by_day("delete all my reminders", en, morning) == "You haven't got any reminders to cancel."
+    assert _reminders_by_day("what reminders do I have?", en, morning) is None  # the full list answers that
+    assert instant_answer("what reminders have I got tomorrow?", en) is not None
+
+
+def test_moving_a_reminder_to_a_new_time_or_by_an_amount(tmp_path):
+    import datetime as dt
+    import reminders
+    from brain import _move_reminder, instant_answer, tidy_request
+    en = Settings(speech_lang="en-GB", memory_dir=str(tmp_path))
+    now = dt.datetime(2026, 11, 30, 15, 0)
+    for at, text in (("2026-11-30 19:30", "put the bins out"), ("2026-12-01 09:00", "ring the dentist"),
+                     ("2026-12-01 06:00", "Your alarm"), ("2026-11-30 17:00", "check the oven")):
+        reminders.add(en, at, text, now=now)
+    at = lambda words: next(r["at"] for r in reminders.load(en) if words in r["text"])
+    assert _move_reminder("move my reminder about the bins to 8 pm", en, now) == "Moved it to today at 20:00: put the bins out."
+    assert at("bins") == "2026-11-30 20:00"
+    assert _move_reminder("change the dentist reminder to tomorrow at 10:30 am", en, now) == "Moved it to tomorrow at 10:30: ring the dentist."
+    assert _move_reminder("push my reminder about the oven back 10 minutes", en, now) == "Moved it to today at 17:10: check the oven."
+    assert _move_reminder("bring the oven reminder forward an hour", en, now) == "Moved it to today at 16:10: check the oven."
+    assert _move_reminder("move the bins reminder to 9", en, now) == "Moved it to today at 21:00: put the bins out."
+    assert _move_reminder("move the bins reminder to tomorrow", en, now) == "Moved it to tomorrow at 21:00: put the bins out."
+    assert _move_reminder("push the oven reminder back by half an hour", en, now) == "Moved it to today at 16:40: check the oven."
+    assert _move_reminder("bring the oven reminder forward 5 hours", en, now) == "That time has already passed, so I've left it as it was."
+    assert _move_reminder("move my reminder about the cat to 8 pm", en, now) == "I can't find a reminder about the cat."
+    assert _move_reminder("move the alarm reminder to 7 am", en, now) == "I can't find a reminder about alarm."
+    assert at("alarm") == "2026-12-01 06:00"  # alarms are never moved by this
+    assert _move_reminder("move the car to the garage", en, now) is None
+    assert instant_answer(tidy_request("Alfred, could you push my reminder about the bins back an hour?"), en) is not None
+
+
+def test_clearing_the_shopping_list_and_swapping_an_item(tmp_path):
+    import shopping
+    from brain import instant_answer, tidy_request
+    en = Settings(speech_lang="en-GB", memory_dir=str(tmp_path))
+    ask = lambda said: instant_answer(tidy_request(said), en)
+    shopping.add(en, ["milk", "eggs", "bread"])
+    assert ask("swap milk for oat milk on the shopping list") == "Swapped milk for oat milk on the shopping list."
+    assert shopping.items(en) == ["oat milk", "eggs", "bread"]
+    assert ask("on the shopping list, change eggs to free range eggs") == "Swapped eggs for free range eggs on the shopping list."
+    assert ask("replace butter with marge on the shopping list") == "Butter isn't on the list."
+    assert ask("swap bread for oat milk on my shopping list") == "Took bread off. Oat milk was already on the list."
+    assert shopping.items(en) == ["oat milk", "free range eggs"]
+    assert ask("Alfred, I've done the shopping") == 'Cleared the shopping list. That was 2 items. Say "undo that" if you didn\'t mean it.'
+    assert ask("put it back") == "Put the shopping list back: oat milk and free range eggs."
+    assert ask("I've got everything on the shopping list").startswith("Cleared the shopping list. That was 2 items.")
+    assert shopping.items(en) == []
+    assert ask("clear the shopping list please") == "The shopping list is already empty."
+    shopping.add(en, ["tea"])
+    assert ask("empty my shopping list").startswith("Cleared the shopping list. That was 1 item.")
+    shopping.add(en, ["tea"])
+    assert ask("start a new shopping list").startswith("Cleared the shopping list. That was 1 item.")
+    assert ask("undo that") == "Put the shopping list back: tea."
+    assert ask("undo that") is None  # nothing left to bring back
+
+
+def test_to_do_untick_undo_and_move_to_the_top(tmp_path):
+    import shopping
+    import todo
+    from brain import instant_answer, tidy_request
+    en = Settings(speech_lang="en-GB", memory_dir=str(tmp_path))
+    ask = lambda said: instant_answer(tidy_request(said), en)
+    todo.add(en, ["call the bank", "book the MOT", "pay the window cleaner"])
+    assert ask("tick off call the bank").startswith("Ticked off call the bank.")
+    assert ask("undo that") == "Put call the bank back on your to-do list."
+    assert todo.open_items(en) == ["call the bank", "book the MOT", "pay the window cleaner"]
+    assert ask("I've done the MOT").startswith("Ticked off book the MOT.")
+    assert ask("Alfred, I haven't done the MOT yet") == "Put book the MOT back on your to-do list."
+    assert ask("I haven't done the bank") == "Call the bank is still on your to-do list."
+    assert ask("untick the dentist") == "I can't find the dentist on your to-do list."
+    assert ask("move pay the window cleaner to the top of my to-do list") == "Pay the window cleaner is now first on your to-do list."
+    assert todo.open_items(en)[0] == "pay the window cleaner"
+    assert ask("what's next on my to-do list") == "Next on your to-do list: pay the window cleaner."
+    assert ask("make the MOT the top priority") == "Book the MOT is now first on your to-do list."
+    assert ask("move the dentist to the top of my to-do list") == "I can't find the dentist on your to-do list."
+    # "undo that" goes to whichever was done last: the shopping list here
+    ask("tick off call the bank")
+    shopping.add(en, ["milk"])
+    assert ask("clear the shopping list").startswith("Cleared the shopping list.")
+    assert ask("undo that") == "Put the shopping list back: milk."
+    assert "call the bank" not in todo.open_items(en)

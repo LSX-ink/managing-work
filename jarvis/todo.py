@@ -71,6 +71,36 @@ def done(settings: Settings, jobs: list[str]) -> str:
     return (f"Ticked off {', '.join(ticked)}." if ticked else "None of those are on the list.") + f" {left} open."
 
 
+def undone(settings: Settings, jobs: list[str]) -> list[str]:
+    """Untick jobs ("[x]" back to "[ ]"); the most recently ticked match first. Returns what was put back."""
+    words = [str(j).strip().lower() for j in jobs if str(j).strip()]
+    lines, back = _lines(settings), []
+    for i in range(len(lines) - 1, -1, -1):
+        m = BOX.match(lines[i])
+        if m and m.group(2) in "xX" and any(w in m.group(4).lower() for w in words) and m.group(4).strip() not in back:
+            lines[i] = f"{m.group(1)} {m.group(3)}{m.group(4)}"
+            back.append(m.group(4).strip())
+            if len(back) >= len(words):
+                break
+    if back:
+        _write(settings, lines)
+    return back
+
+
+def to_top(settings: Settings, word: str) -> str | None:
+    """Move the first open job containing word above every other open job. Returns the job, or None."""
+    word = str(word).strip().lower()
+    lines = _lines(settings)
+    spots = [i for i, line in enumerate(lines) if (m := BOX.match(line)) and m.group(2) == " " and m.group(4).strip()]
+    hit = next((i for i in spots if word and word in BOX.match(lines[i]).group(4).lower()), None)
+    if hit is None:
+        return None
+    line = lines.pop(hit)
+    lines.insert(spots[0], line)
+    _write(settings, lines)
+    return BOX.match(line).group(4).strip()
+
+
 def text(settings: Settings) -> str:
     found = open_items(settings)
     return f"{len(found)} open jobs:\n" + "\n".join(f"- {j}" for j in found) if found else "No open jobs."

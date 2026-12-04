@@ -501,9 +501,112 @@ _NEXT_REMINDER = re.compile(_NAME + r"(?:when(?:'s| is) my next reminder|what(?:
                             r"|what(?:'s| is) next on my reminders|when(?:'s| is) the next reminder)" + _END, re.I)
 
 
+_DAY_REMINDERS = re.compile(_NAME + r"(?:what reminders (?:do I have|have I got|are (?:there|set))|what(?:'s| is| are) my reminders|"
+                            r"(?:list|read|tell me) (?:all )?my reminders|(?:do I have |have I got )?any reminders) (?:for )?(?P<day>today|tomorrow|this (?:morning|afternoon|evening)|tonight)" + _END, re.I)
+_CLEAR_REMINDERS = re.compile(_NAME + r"(?:cancel|delete|remove|clear|get rid of) (?:all (?:of )?(?:my |the )?|every )reminders?(?: (?P<day>today|tomorrow))?|clear (?:my |the )?reminders(?: (?P<day2>today|tomorrow))?" + _END, re.I)
+
+
+def _reminders_by_day(said: str, settings: Settings, now: dt.datetime | None = None) -> str | None:
+    """'What reminders have I got today?', 'any reminders tomorrow?', 'what reminders are there tonight?' and
+    'cancel all my reminders (tomorrow)'. Alarms are left alone when clearing reminders: 'cancel my alarms' does those."""
+    now = now or dt.datetime.now()
+    m = _DAY_REMINDERS.match(said) or _CLEAR_REMINDERS.match(said)
+    if not m:
+        return None
+    word = (m.groupdict().get("day") or m.groupdict().get("day2") or "").lower()
+    day = now.date() + dt.timedelta(days=1 if word == "tomorrow" else 0)
+    part = {"this morning": (0, 12), "this afternoon": (12, 18), "this evening": (18, 24), "tonight": (18, 24)}.get(word, (0, 24))
+    found = reminders.load(settings)
+    def wanted(r, alarms_too):
+        at = reminders.parse_when(r["at"])
+        return (not word or (at.date() == day and part[0] <= at.hour < part[1])) and (alarms_too or not r["text"].startswith(ALARM))
+    when = {"": "", "today": " today", "tomorrow": " tomorrow"}.get(word, " " + word)
+    if _CLEAR_REMINDERS.match(said):
+        gone = [r for r in found if wanted(r, False)]
+        if not gone:
+            return f"You haven't got any reminders{when} to cancel."
+        reminders.save(settings, [r for r in found if r not in gone])
+        return f"Cancelled {len(gone)} reminder{'s' if len(gone) != 1 else ''}{when}." + (" Your alarms are still set." if any(r["text"].startswith(ALARM) for r in found) else "")
+    hits = sorted((r for r in found if wanted(r, True)), key=lambda r: r["at"])
+    if not hits:
+        return f"No reminders{when}."
+    said_ones = [f"{r['at'][11:]} {'alarm' + r['text'][len(ALARM):] if r['text'].startswith(ALARM) else r['text']}" for r in hits]
+    return f"{len(hits)} reminder{'s' if len(hits) != 1 else ''}{when}: " + "; ".join(said_ones) + "."
+
+
+_WHICH_REMINDER = r"(?:my |the )?(?:reminder (?:about|to|for) (?P<w1>.+?)|(?P<w2>[a-z' ]+?) reminder)"
+_MOVE_TO = re.compile(_NAME + r"(?:move|change|put|switch|reschedule|make) " + _WHICH_REMINDER +
+                      r" (?:to|for|till|until) (?:(?P<day>today|tonight|tomorrow)(?: at)? ?)?(?:(?P<h>\d{1,2})(?:[:.](?P<m>\d{2}))? ?(?P<ap>a\.?m\.?|p\.?m\.?)?)?(?: (?P<day2>today|tonight|tomorrow))?" + _END, re.I)
+_MOVE_BY = re.compile(_NAME + r"(?:(?P<dir>push|put|move|bring|knock) " + _WHICH_REMINDER +
+                      r" (?P<way>back|forward|later|earlier)(?: by)? (?P<n>\d+|a|an|one|half an?) (?P<unit>minutes?|mins?|hours?|days?)" +
+                      r"|(?P<dir2>push|put|move) " + _WHICH_REMINDER.replace("w1", "w3").replace("w2", "w4") +
+                      r" (?P<way2>back|forward) (?P<n2>\d+|a|an|one|half an?) (?P<unit2>minutes?|mins?|hours?|days?))" + _END, re.I)
+_FILLER_WORDS = {"the", "my", "a", "an", "to", "about", "for"}
+
+
+def _move_reminder(said: str, settings: Settings, now: dt.datetime | None = None) -> str | None:
+    """'Move my reminder about the bins to 8 pm', 'change the dentist reminder to tomorrow',
+    'push my reminder about the oven back 10 minutes', 'bring the bins reminder forward an hour'.
+    Alarms keep their own commands; a repeating reminder keeps repeating from its new time."""
+    to, by = _MOVE_TO.match(said), _MOVE_BY.match(said)
+    m = to or by
+    if not m:
+        return None
+    if to and not (to["h"] or to["day"] or to["day2"]):
+        return None
+    words = next(g for g in (m.groupdict().get(k) for k in ("w1", "w2", "w3", "w4")) if g)
+    wanted = [w for w in re.findall(r"\w+", words.lower()) if w not in _FILLER_WORDS]
+    found = reminders.load(settings)
+    hits = [r for r in found if not r["text"].startswith(ALARM) and wanted and all(w in r["text"].lower() for w in wanted)]
+    if not hits:
+        return f"I can't find a reminder about {words.strip()}."
+    if len(hits) > 1:
+        return "More than one reminder matches that: " + "; ".join(r["text"] for r in hits) + ". Say a bit more of it."
+    hit = hits[0]
+    now = (now or dt.datetime.now()).replace(second=0, microsecond=0)
+    old = reminders.parse_when(hit["at"])
+    if to:
+        day = (to["day"] or to["day2"] or "").lower()
+        at = old
+        if day:
+            at = dt.datetime.combine(now.date() + dt.timedelta(days=1 if day == "tomorrow" else 0), old.time())
+        if to["h"]:
+            hour, minute = int(to["h"]), int(to["m"] or 0)
+            if hour > 23 or minute > 59 or (to["ap"] and not 1 <= hour <= 12):
+                return "That isn't a time I recognise."
+            if to["ap"]:
+                hour = hour % 12 + (12 if to["ap"].lower().startswith("p") else 0)
+            elif day == "tonight" and hour < 12:
+                hour += 12
+            base = at if day else old
+            at = base.replace(hour=hour, minute=minute)
+            if not day and not to["ap"] and hour <= 12 and at <= now:
+                at += dt.timedelta(hours=12)  # "move it to 8" said at 3 pm means 8 tonight
+            if not day and at <= now:
+                at += dt.timedelta(days=1)
+    else:
+        n = (by["n"] or by["n2"]).lower()
+        unit = (by["unit"] or by["unit2"]).lower()
+        way = (by["way"] or by["way2"]).lower()
+        amount = 0.5 if n.startswith("half") else 1 if not n.isdigit() else int(n)
+        step = dt.timedelta(days=amount) if unit.startswith("d") else dt.timedelta(hours=amount) if unit.startswith("h") else dt.timedelta(minutes=amount)
+        at = old - step if way in ("forward", "earlier") else old + step
+    if at <= now:
+        return "That time has already passed, so I've left it as it was."
+    if at > now + dt.timedelta(days=366):
+        return "Reminders can be up to a year ahead."
+    hit["at"] = at.strftime("%Y-%m-%d %H:%M")
+    reminders.save(settings, found)
+    return f"Moved it to {reminders.spoken_time(at, now)}: {hit['text']}."
+
+
 def _more_reminders(said: str, settings: Settings) -> str | None:
     """'Remind me at 7 pm to call Mum', 'remind me on Friday at 9 am to pay rent', 'remind me in 3 days to…',
     'what's my next reminder?', 'what reminders do I have?' and 'cancel the reminder about the bins'."""
+    if (found := _reminders_by_day(said, settings)) is not None:
+        return found
+    if (moved := _move_reminder(said, settings)) is not None:
+        return moved
     if m := _REMIND_AT.match(said):
         return _clock_reminder(m, settings)
     if m := _REMIND_DAYS.match(spoken_numbers(said)):
@@ -680,6 +783,13 @@ _SHOP_READ = re.compile(_NAME + r"(?:what(?:'s| is) on " + _LIST + r"|(?:read|sh
 
 _SHOP_HAVE = re.compile(_NAME + r"(?:(?:is|are) (?:there )?(?:any |some )?(?P<item>[a-z' -]+?) on " + _LIST
                         + r"|(?:have I|have we|did I|did we) (?:got |put |added |add |put down )(?:any |some )?(?P<item2>[a-z' -]+?) (?:on|to) " + _LIST + r")" + _END, re.I)
+_SHOP_CLEAR = re.compile(_NAME + r"(?:(?:clear|empty|wipe|scrap|delete|start) (?:out )?(?:all of |everything on )?" + _LIST + r"(?: again| out)?|(?:clear|empty|wipe) (?:out )?(?:the |my )?shopping"
+                         r"|(?:start|begin) (?:a )?(?:new|fresh) shopping list|I'?ve (?:done|finished|got) (?:the |all the )?shopping|I'?ve got everything on " + _LIST + r")" + _END, re.I)
+_SHOP_UNDO = re.compile(_NAME + r"(?:undo that|undo|put (?:it|them|that|everything|the shopping list|my shopping list) back|bring (?:back )?(?:the |my )?shopping list(?: back)?|"
+                        r"I didn'?t mean (?:that|to clear it)|(?:get|give) (?:me )?(?:the |my )?shopping list back)" + _END, re.I)
+_CLEARED_SHOPPING: dict = {"items": [], "at": 0.0}  # so "undo that" can bring a cleared list back
+_SHOP_SWAP = re.compile(_NAME + r"(?:(?:swap|change|replace) (?P<old>[a-z0-9' -]+?) (?:for|to|with) (?P<new>[a-z0-9' -]+?) on " + _LIST
+                        + r"|on " + _LIST + r",? (?:swap|change|replace) (?P<old2>[a-z0-9' -]+?) (?:for|to|with) (?P<new2>[a-z0-9' -]+?))" + _END, re.I)
 _SHOP_COUNT = re.compile(_NAME + r"how many (?:things|items|bits) (?:are )?(?:there )?(?:on|in) " + _LIST + _END, re.I)
 
 
@@ -697,6 +807,30 @@ def _shopping_answer(said: str, settings: Settings) -> str | None:
             return shopping.remove(settings, _spoken_items(m.group("a") or m.group("b") or m.group("c")))
     except ValueError as exc:
         return str(exc)
+    if _SHOP_CLEAR.match(said):
+        n = len(shopping.items(settings))
+        if not n:
+            return "The shopping list is already empty."
+        _CLEARED_SHOPPING.update(items=shopping.items(settings), at=time.monotonic())
+        shopping.clear(settings)
+        return f"Cleared the shopping list. That was {n} item{'s' if n != 1 else ''}. Say \"undo that\" if you didn't mean it."
+    if _SHOP_UNDO.match(said) and _CLEARED_SHOPPING["items"] and time.monotonic() - _CLEARED_SHOPPING["at"] < 600 \
+            and _CLEARED_SHOPPING["at"] > _TICKED_TODO["at"]:
+        back = _CLEARED_SHOPPING["items"]
+        _CLEARED_SHOPPING.update(items=[], at=0.0)
+        shopping.add(settings, back)
+        return f"Put the shopping list back: {_said_list(back)}."
+    if m := _SHOP_SWAP.match(said):
+        was, now_ = (m.group("old") or m.group("old2")).strip(), (m.group("new") or m.group("new2")).strip()
+        found = shopping.items(settings)
+        hit = next((i for i in found if i.lower() == was.lower()), None) or next((i for i in found if was.lower() in i.lower()), None)
+        if not hit:
+            return f"{was[0].upper() + was[1:]} isn't on the list."
+        if any(i.lower() == now_.lower() for i in found if i != hit):
+            shopping.remove(settings, [hit])
+            return f"Took {hit} off. {now_[0].upper() + now_[1:]} was already on the list."
+        shopping._write(settings, [now_ if i == hit else i for i in found])
+        return f"Swapped {hit} for {now_} on the shopping list."
     if m := _SHOP_HAVE.match(said):
         said_item = (m.group("item") or m.group("item2")).strip()
         item = said_item.lower()
@@ -3357,6 +3491,11 @@ _TODO_COUNT = re.compile(_NAME + r"how many (?:things|jobs|items|tasks) (?:are )
                          + r"|how many (?:jobs|tasks|to[- ]?dos) (?:have I got|do I have)(?: left)?" + _END, re.I)
 _TODO_NEXT = re.compile(_NAME + r"(?:what(?:'s| is) (?:next|first|the next job|the first job|top) on " + _TODO
                         + r"|what should I do (?:next|first)|what(?:'s| is) (?:my )?next job)" + _END, re.I)
+_TODO_UNDO = re.compile(_NAME + r"(?:undo that|undo|I didn'?t (?:mean that|do that|finish (?:that|it))|put (?:it|that|them) back(?: on " + _TODO + r")?)" + _END, re.I)
+_TODO_UNTICK = re.compile(_NAME + r"(?:(?:untick|un-tick|uncheck) (?P<a>.+?)(?: on " + _TODO + r")?|I (?:haven'?t|have not|didn'?t) (?:done|do|finished|finish) (?P<b>.+?)(?: yet)?"
+                          r"|put (?P<c>.+?) back on " + _TODO + r")" + _END, re.I)
+_TODO_TOP = re.compile(_NAME + r"(?:(?:move|put|bump|stick) (?P<job>.+?) (?:to|at) the top of " + _TODO + r"|make (?P<job2>.+?) (?:the )?(?:top|first|next) (?:job|priority|thing)(?: on " + _TODO + r")?)" + _END, re.I)
+_TICKED_TODO: dict = {"jobs": [], "at": 0.0}  # so "undo that" can untick what was just ticked off
 _TODO_HAVE = re.compile(_NAME + r"(?:is (?P<job>.+?) on " + _TODO + r"|have I (?:put|added) (?P<job2>.+?) (?:on|to) " + _TODO + r")" + _END, re.I)
 
 
@@ -3398,8 +3537,31 @@ def _todo_answer(said: str, settings: Settings) -> str | None:
         todo.done(settings, [word])
         left = todo.open_items(settings)
         ticked = [j for j in open_now if j not in left] or [job]
+        _TICKED_TODO.update(jobs=[j for j in open_now if j not in left], at=time.monotonic())
         tail = "That's everything done!" if not left else f"{len(left)} job{'s' if len(left) != 1 else ''} left."
         return f"Ticked off {_said_list(ticked)}. {tail}"
+    if _TODO_UNDO.match(said) and _TICKED_TODO["jobs"] and time.monotonic() - _TICKED_TODO["at"] < 600 \
+            and _TICKED_TODO["at"] > _CLEARED_SHOPPING["at"]:
+        back = todo.undone(settings, _TICKED_TODO["jobs"])
+        _TICKED_TODO.update(jobs=[], at=0.0)
+        if back:
+            return f"Put {_said_list(back)} back on your to-do list."
+    if m := _TODO_UNTICK.match(said):
+        job = next(g for g in m.groups() if g).strip()
+        word = re.sub(r"^(?:the|my) ", "", job.lower())
+        back = todo.undone(settings, [word])
+        if back:
+            return f"Put {_said_list(back)} back on your to-do list."
+        if still := next((j for j in todo.open_items(settings) if word in j.lower()), None):
+            return f"{still[0].upper() + still[1:]} is still on your to-do list."
+        if not m.group("b"):
+            return f"I can't find {job} on your to-do list."
+    if m := _TODO_TOP.match(said):
+        job = (m.group("job") or m.group("job2")).strip()
+        moved = todo.to_top(settings, re.sub(r"^(?:the|my) ", "", job.lower()))
+        if moved:
+            return f"{moved[0].upper() + moved[1:]} is now first on your to-do list."
+        return f"I can't find {job} on your to-do list."
     if m := _TODO_HAVE.match(said):
         job = (m.group("job") or m.group("job2")).strip()
         found = [j for j in todo.open_items(settings) if job.lower() in j.lower() or j.lower() in job.lower()]
