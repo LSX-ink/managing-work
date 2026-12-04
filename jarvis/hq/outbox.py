@@ -1035,8 +1035,13 @@ def watch_replies(ctx) -> list[str]:
             counted = note_free_yes(ctx.brain, row["name"], sender)
             if counted:
                 notes.append(counted + " REPLIED")
-        notes.append(f"{row['name']} {'opted out (never contacted again)' if status == 'opted out' else 'REPLIED, answer them'}"
-                     + (f" ({sender}): \"{said}\"" if status != 'opted out' else ""))
+        note = (f"{row['name']} {'opted out (never contacted again)' if status == 'opted out' else 'REPLIED, answer them'}"
+                + (f" ({sender}): \"{said}\"" if status != 'opted out' else ""))
+        if status == "replied":
+            kind = reply_kind(said)
+            draft = reply_draft(kind, row["name"])
+            note += f" [{kind}]" + (f" Suggested answer: {draft}" if draft else "")
+        notes.append(note)
     return notes
 
 
@@ -1160,6 +1165,50 @@ def tally_line(t: dict) -> str:
     if t["bounces"]:
         line += f"; {t['bounces']} bounced"
     return line + "."
+
+
+# ---- answering replies (owner, 4 Dec 2026: the useful part of Sellbird, written for Vera) ------------------
+# Sort each reply into what the business is really saying, and suggest an answer the owner can send, so a price
+# worry or a "not now" gets a good reply instead of going cold. Suggestions only: nothing is sent from here.
+
+REPLY_KINDS = [
+    ("interested", re.compile(r"\b(yes|yeah|interested|sounds good|go ahead|let'?s do it|tell me more|how do we start|"
+                              r"send (it|me)|keen|love (it|to))\b", re.I)),
+    ("price", re.compile(r"\b(too (expensive|much)|price|cost|budget|afford|cheaper|how much)\b", re.I)),
+    ("timing", re.compile(r"\b(not (right )?now|maybe later|next (month|year)|in the new year|busy|after (christmas|"
+                          r"the holidays)|get back to you|bad time)\b", re.I)),
+    ("has someone", re.compile(r"\b(already (have|got|use)|our (own )?(web )?(designer|developer|agency)|someone who does|"
+                               r"happy with (our|my|the) (site|website))\b", re.I)),
+    ("question", re.compile(r"\?")),
+]
+
+
+def reply_kind(text: str) -> str:
+    """What a reply is mostly saying: interested, price, timing, has someone, question or other."""
+    for kind, words in REPLY_KINDS:
+        if words.search(text or ""):
+            return kind
+    return "other"
+
+
+def reply_draft(kind: str, name: str) -> str:
+    """A short answer the owner can send, in the house style; "" when the owner should write it themselves."""
+    hi = f"Hi {name} team,"
+    sign = "Thanks,\nAlfred, Kinetic Web Designs"
+    drafts = {
+        "interested": "Great to hear. I'll put together your free preview first, so you can see it before you decide "
+                      "anything. Could you reply with the best email or number to send it to?",
+        "price": "Completely understand. The rebuild comes inside our monthly care plan, from £20 a month depending on "
+                 "the size of your site, with no big upfront cost, and you can cancel any time. You'll see a free "
+                 "preview first, so there's nothing to lose by looking.",
+        "timing": "No problem at all, thanks for letting me know. Would it be all right if I checked back in a couple "
+                  "of months? Your free preview will still be there whenever you're ready.",
+        "has someone": "That's great that you're looked after. If it's ever useful, small changes (wording, photos, "
+                       "prices) are guaranteed live within 2 hours with us, with a preview first. I'll leave it there.",
+    }
+    body = drafts.get(kind)
+    return f"{hi}\n\n{body}\n\n{sign}" if body else ""
+
 
 # ---- the free-website offer (owner, 24 Nov 2026) ------------------------------------------------------
 # "Start the free website offer: email businesses that have weak websites (Vera checks, legal email countries only,

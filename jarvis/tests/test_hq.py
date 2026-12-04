@@ -829,3 +829,16 @@ def test_sentinel_watches_disk_and_site_size(tmp_path, monkeypatch):
     assert agents.pc_checks(b, tmp_path, live)["website_size"] is False
     assert "Cloudflare" in agents.health_note("website_size", False, b)
     assert "website_size" not in agents.pc_checks(b, tmp_path, tmp_path / "nowhere")  # not on this machine
+
+
+def test_replies_are_sorted_with_a_suggested_answer():
+    from hq import outbox
+    assert outbox.reply_kind("Yes please, tell me more") == "interested"
+    assert outbox.reply_kind("Sounds nice but it's too expensive for us") == "price"
+    assert outbox.reply_kind("We're busy until after Christmas") == "timing"
+    assert outbox.reply_kind("We already have a web designer") == "has someone"
+    assert outbox.reply_kind("Who are you?") == "question"
+    assert outbox.reply_kind("ok") == "other"
+    draft = outbox.reply_draft("price", "Ace Roofing")
+    assert draft.startswith("Hi Ace Roofing team,") and "£20 a month" in draft and draft.endswith("Kinetic Web Designs")
+    assert outbox.reply_draft("question", "Ace") == "" and outbox.reply_draft("other", "Ace") == ""
