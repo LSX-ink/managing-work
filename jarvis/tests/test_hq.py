@@ -342,9 +342,10 @@ def test_free_offer_only_for_weak_websites_and_needs_its_lines():
     good = {**weak, "audit": {"grade": "good", "problems": []}}
     assert not outbox.weak_site(good)
     assert not outbox.weak_site({"name": "No Site"})
-    body = "Hi,\n\nfree, portfolio, first 100 businesses.\n\nAlfred\n\nDon't want emails from us? Reply STOP."
-    assert outbox.rule_check("A free new website for Ace", body, "", True, free=True) == []
-    assert "the portfolio condition" in outbox.rule_check("s", body.replace("portfolio", "x"), "", True, free=True)
+    body = ("Hi,\n\nWe'd rebuild it as part of our care plan, from £20 a month. No contract, cancel any time.\n\n"
+            "Alfred\n\nDon't want emails from us? Reply STOP.")
+    assert outbox.rule_check("A new website for Ace", body, "", True, free=True) == []
+    assert "the care plan price" in outbox.rule_check("s", body.replace("£20", "£x"), "", True, free=True)
     assert outbox.YES_WORDS.search("Yes please!") and not outbox.YES_WORDS.search("No thanks, yes we have one")
 
 
@@ -456,12 +457,12 @@ def test_cloud_backup_reserve_claim_and_no_double_sends(tmp_path, monkeypatch):
     async def go():
         # checked for the reserve: uploaded, not sent
         mark = cloud_backup.RESERVE.set({"day": today, "kind": "first email"})
-        said = await agents._vet_and_send(ctx, {"id": 1, "name": "Ace"}, "Ace", "ace@ace.com", "Hi", "Body", "",
+        said = await agents._vet_and_send(ctx, {"id": 1, "name": "Ace"}, "Ace", "ace@ace.com", "Hi", "Hi Ace team", "",
                                           first=True, free=True)
         cloud_backup.RESERVE.reset(mark)
         assert said.startswith("sent") and sent == [] and len(cloud.items) == 1
         # the same address can't be emailed another way while it waits up there
-        held = await agents._vet_and_send(ctx, {"id": 1, "name": "Ace"}, "Ace", "ace@ace.com", "Hi", "Body", "",
+        held = await agents._vet_and_send(ctx, {"id": 1, "name": "Ace"}, "Ace", "ace@ace.com", "Hi", "Hi Ace team", "",
                                           first=True)
         assert held.startswith("held back") and sent == []
         # the PC sends it from the reserve: claimed first, then sent, once
@@ -922,3 +923,28 @@ def test_bounce_brake_counts_only_todays_different_addresses(tmp_path, monkeypat
     notes = outbox.watch_bounces(agents.Ctx(SimpleNamespace(), b, None))
     assert len(notes) == 3  # a, b and c each marked once
     assert outbox.bounces_on(b, outbox.uk_now().date().isoformat()) == 2  # only today's: a and c
+
+
+# ---- 4 Dec 2026: batch 3 ------------------------------------------------------------------------------------
+
+def test_dms_stay_under_1000_characters():
+    from hq import outbox
+    link = "https://kineticwebdesigns.co.uk/m/teds-grooming-room-soho/"
+    for kind in ("barber", "guest house"):
+        p = {"name": "Ted's Grooming Room | Soho", "rating": 4.9, "reviews": 1234, "kind": kind}
+        text = outbox.dm_text(None, p, link)
+        assert len(text) < outbox.DM_LIMIT and link in text and "£20 a month" in text and "within 2 hours" in text
+
+
+def test_email_must_name_the_business():
+    from hq import outbox
+    assert outbox.name_problem("Hi Ted's Grooming Room team,", "Ted's Grooming Room | Soho") == ""
+    assert outbox.name_problem("Hi Fade Inn team, ...", "The Fade Inn Ltd") == ""
+    assert "isn't in the email" in outbox.name_problem("Hi Bob's Barbers team,", "Ted's Grooming Room")
+    assert outbox.name_problem("Hi there", "") == ""
+
+
+def test_certificate_check(monkeypatch):
+    from hq import agents
+    assert agents.cert_days_left("no-such-host.invalid") is None
+    assert "certificate" in agents.health_note("website_certificate", False, type("B", (), {"get": lambda s, k: 5})())

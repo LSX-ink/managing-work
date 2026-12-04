@@ -657,7 +657,21 @@ def praise_and_gap(p: dict, brain=None) -> tuple[str, str]:
     return praise, gap
 
 
+DM_LIMIT = 1000  # owner, 30 Nov 2026: one Instagram message under 1,000 characters
+CHANGES_SHORT = ("Happy with your current site? We can look after it from £20 a month: changes made within 2 hours, "
+                 "with a preview first.")
+
+
 def dm_text(settings, p: dict, link: str, brain=None) -> str:
+    """The DM, kept under DM_LIMIT: when the full version runs over (4 Dec 2026: 1,003 to 1,041 characters), the
+    care-plan paragraph is said in one short line instead."""
+    text = _dm_text(settings, p, link, brain)
+    if len(text) >= DM_LIMIT:
+        text = text.replace(CHANGES_OFFER, CHANGES_SHORT)
+    return text
+
+
+def _dm_text(settings, p: dict, link: str, brain=None) -> str:
     """The Instagram DM the owner sends by hand. Short (owner, 26 Oct 2026: "the message as an integrity can't be long"):
     their rating, the concept in their own colours, that it's only a mock-up, our website, an easy reply. Stays also say
     the model and drone flight are representative and more photos make it exactly their place."""
@@ -834,6 +848,19 @@ CARE_MUST = [("Alfred", "Alfred's signature"), ("Reply STOP", "the opt-out line"
              ("within 2 hours", "the 2-hour promise"), ("£25 a month", "the care plan price")]
 
 
+def name_problem(body: str, name: str) -> str:
+    """4 Dec 2026: the email must be about the business it's going to. Its name (without a branch or town tag) has to
+    appear; a free AI rewrite or a mixed-up lead would otherwise greet the wrong shop."""
+    if not name:
+        return ""
+    base = _base_name({"name": name}).lower()
+    words = [w for w in re.findall(r"[a-z0-9]+", base) if len(w) > 2 and w not in ("the", "and", "ltd", "limited")]
+    text = re.sub(r"[^a-z0-9]+", " ", body.lower())
+    if base in body.lower() or not words or all(w in text.split() for w in words):
+        return ""
+    return f"the business name ({_base_name({'name': name})}) isn't in the email"
+
+
 def rule_check(subject: str, body: str, link: str, first: bool, free: bool = False, care: bool = False) -> list[str]:
     must = CARE_MUST if care else FREE_MUST if free else MUST  # free offer and care offer: no mock-up or payment terms
     problems = [why for text, why in must if text.lower() not in body.lower()]
@@ -897,7 +924,7 @@ async def ai_check(ctx, p: dict, subject: str, body: str) -> tuple[bool, str]:
               "it is addressed to the right business; every claim about their website is plausible from the facts; "
               "it is polite, professional, honest and specific; British English; no made-up facts, prices or "
               "promises beyond: websites from £395 (or the local equivalent), half when we start building and half "
-              "once complete (a Shopify store redesign is from £595 or the local equivalent), a free home page mock-up we really made for them (its link is in the facts as free_mockup_we_made), 'see your design before you pay anything', anything about their current website taken from site_check (our automated check of it, which is real), the offer to look after a website they already have (monthly changes to the wording, design and pictures for £20 a month for a single page, £25 for up to 5 pages, £30 for more than 5 pages: our real hosting-and-care plans, owner 15-16 Nov 2026), the free website offer (owner, 24 Nov 2026, real: we rebuild the website of a business that has a weak one for free, in return for permission to show the finished site in our portfolio, open to the first 100 businesses who say yes; when the facts say free_offer is true, the email offers this instead of a mock-up and the website price, and needs no mock-up link; it still includes the care plan line 'business websites starting at £25 a month', which is expected and fine), the care plan line 'business websites starting at £25 a month' (our real plan for a website of up to 5 pages), our free-offer form at kineticwebdesigns.co.uk/free/ (real, owner 30 Nov 2026), a 'What we do' line describing our websites, online shops, Shopify stores and monthly care plans, the bold line saying that if they join our website maintenance plan and it's not for them they can cancel any time, and that we believe we can build a long-lasting relationship (owner, 30 Nov 2026, real; ** marks bold text), the opt-out line 'Don't want emails from us? Reply STOP.' (real), that we make the changes a business asks for within 2 hours of them emailing us, send them a preview first, and only put the changes live once they're happy (owner, 30 Nov 2026, real), an invitation to follow "
+              "once complete (a Shopify store redesign is from £595 or the local equivalent), a free home page mock-up we really made for them (its link is in the facts as free_mockup_we_made), 'see your design before you pay anything', anything about their current website taken from site_check (our automated check of it, which is real), the offer to look after a website they already have (monthly changes to the wording, design and pictures for £20 a month for a single page, £25 for up to 5 pages, £30 for more than 5 pages: our real hosting-and-care plans, owner 15-16 Nov 2026), the rebuild offer (owner, 3 Dec 2026, real: we rebuild the website of a business that has a weak one as part of our monthly care plan, £20 a month for one page, £25 for up to 5 pages, £30 for more, picked at checkout, no contract, cancel any time, with a free preview first; when the facts say free_offer is true, the email offers this instead of a mock-up and the website price, and needs no mock-up link), the care plan line 'business websites starting at £25 a month' (our real plan for a website of up to 5 pages), our free-offer form at kineticwebdesigns.co.uk/free/ (real, owner 30 Nov 2026), a 'What we do' line describing our websites, online shops, Shopify stores and monthly care plans, the bold line saying that if they join our website maintenance plan and it's not for them they can cancel any time, and that we believe we can build a long-lasting relationship (owner, 30 Nov 2026, real; ** marks bold text), the opt-out line 'Don't want emails from us? Reply STOP.' (real), that we make the changes a business asks for within 2 hours of them emailing us, send them a preview first, and only put the changes live once they're happy (owner, 30 Nov 2026, real), an invitation to follow "
               "Kinetic Web Designs on Instagram (instagram.com/kineticwebdesigns, our real account); it is signed by "
               "Alfred; it has an opt-out line. (30 Nov 2026: everything in the list above is ALLOWED, not required: never hold an email because one of those things is missing. What is required is only the right business, honest claims, signed by Alfred and an opt-out line.) Our own phone number and website in the signature are real (8 Nov 2026: "
               "follow-ups were held for them); our own postal address in the signature is real and allowed (US and Canadian law require one, so emails to the US and Canada carry it; 17 Nov 2026: one was wrongly held for it), and 'from about £395' or its local equivalent is fine. A price in the business's own currency (e.g. $499 or €459) is the "
@@ -1287,8 +1314,11 @@ def reply_draft(kind: str, name: str) -> str:
 # to normal paid pricing and tell me. Keep the £20 single-page care plan everywhere else."
 
 FREE_TARGET = 100  # owner, 24 Nov 2026 13:42: "First 100 people" (was 10)
+# owner, 3 Dec 2026: no more "free rebuild". We rebuild their site as part of the monthly care plan (£20 one page,
+# £25 up to 5, £30 more), they pick the plan at checkout, no contract, cancel any time; a free preview first.
 FREE_MUST = [("Alfred", "Alfred's signature"), ("Reply STOP", "the opt-out line"),
-             ("portfolio", "the portfolio condition"), ("first 100", "the first-100 limit")]
+             ("care plan", "the care plan"), ("£20 a month", "the care plan price"),
+             ("cancel any time", "the cancel-any-time line")]
 YES_WORDS = re.compile(r"^\W*(yes|yeah|yep|yh|ya|interested|i'?m interested|sounds good|go ahead|sure|please do)\b", re.I)
 
 
@@ -1358,15 +1388,15 @@ def free_offer_email(settings, p: dict, contact: str = "") -> tuple[str, str]:
             "developer who built a site moves on once it's live, so let us take care of yours: whatever changes you "
             "want, just email us and we'll make them for you within 2 hours. We'll send you a preview first, and "
             "the changes only go live once you're happy with them.\n\n"
-            "We're Kinetic Web Designs, and we'd like to rebuild it for you for free. All we ask in return is permission "
-            "to show the finished site in our portfolio. This is open to the first 100 businesses who say yes.\n\n"
-            "We wouldn't want to build your website and then leave you to it. If you'd like us to make small changes so "
-            "your website matches your mood each month, we offer a care plan based on the size of your website, with "
-            "business websites starting at £25 a month.\n\n"
+            # owner, 3 Dec 2026: the rebuild comes as part of the monthly care plan, not free
+            "We're Kinetic Web Designs, and we'd like to rebuild your website for you as part of our monthly care "
+            "plan: £20 a month for a one-page site, £25 for up to 5 pages and £30 for more. You pick the plan that "
+            "fits you at checkout, there's no contract and you can cancel any time. We'll make you a free preview "
+            "first, so you can see your new website before you decide.\n\n"
             "If you're interested, just reply \"yes\", or tell us about your business in two minutes here: "
             f"{free_form_link(name)}\n\nYou can see our work at kineticwebdesigns.co.uk and on Instagram "
             f"@kineticwebdesigns.\n\n{WHAT_WE_DO}\n\n{STAY_LINE}\n\n{tail}")
-    return possessive(f"A free new website for {name}", name), possessive(one_opt_out(body), name)
+    return possessive(f"A new website for {name}", name), possessive(one_opt_out(body), name)
 
 
 def free_offer_follow_up(settings, row: dict) -> tuple[str, str] | None:
@@ -1379,16 +1409,16 @@ def free_offer_follow_up(settings, row: dict) -> tuple[str, str] | None:
     p = st.find_prospect(st.rows_of(settings, st.PROSPECTS), row.get("prospect") or row["name"]) or {}
     name = _base_name({**p, "name": row["name"]})
     body = (f"Hi {row.get('contact_name') or name + ' team'},\n\n"
-            f"Just following up on my email about rebuilding the {name} website for free. All we ask in return is "
-            "permission to show the finished site in our portfolio, and it's open to the first 100 businesses who say "
-            "yes.\n\n"
+            f"Just following up on my email about rebuilding the {name} website as part of our monthly care plan, "
+            "from £20 a month depending on the size of your site. There's no contract, you can cancel any time, and "
+            "we'll make you a free preview first.\n\n"
             "Whatever you decide, we're happy to look after your website for you: anything you need changed, just "
             "email us and we'll make the changes within 2 hours. We'll send you a preview first, and they only go "
             "live once you're happy.\n\n"
             "If you're interested, just reply \"yes\", or tell us about your business in two minutes here: "
             f"{free_form_link(name)}\n\nYou can see our work at kineticwebdesigns.co.uk and on Instagram "
             f"@kineticwebdesigns.\n\n{WHAT_WE_DO}\n\n{STAY_LINE}\n\n{tail}")
-    return possessive(f"Re: A free new website for {name}", name), possessive(one_opt_out(body), name)
+    return possessive(f"Re: A new website for {name}", name), possessive(one_opt_out(body), name)
 
 
 def note_free_yes(brain, name: str, sender: str) -> str:
