@@ -158,6 +158,20 @@ def pc_checks(b: Brain, home: Path | None = None, live: Path | None = None) -> d
     return out
 
 
+def cert_days_left(host: str) -> int | None:
+    """Days until the website's security certificate runs out (browsers then show a big warning), or None when it
+    couldn't be checked. Cloudflare renews it by itself; this catches the day it doesn't."""
+    import socket
+    import ssl
+    try:
+        with socket.create_connection((host, 443), timeout=10) as sock:
+            with ssl.create_default_context().wrap_socket(sock, server_hostname=host) as tls:
+                ends = ssl.cert_time_to_seconds(tls.getpeercert()["notAfter"])
+        return int((ends - time.time()) // 86400)
+    except Exception:
+        return None
+
+
 def gmail_ok(s) -> bool:
     import alfred_mail
     try:
@@ -168,6 +182,10 @@ def gmail_ok(s) -> bool:
 
 
 def health_note(k: str, ok: bool, b: Brain) -> str:
+    if k == "website_certificate":
+        return ("the website's security certificate is renewed" if ok else
+                f"the website's security certificate runs out in {b.get('health.ssl_days_left')} days: browsers will "
+                "warn visitors the site isn't safe unless Cloudflare renews it")
     if k == "gmail_login":
         return ("Alfred's Gmail log-in works again" if ok else
                 "Alfred's Gmail won't log in, so Vera can't send or read replies: the app password may need renewing")
@@ -213,6 +231,13 @@ async def guardian(ctx: Ctx) -> str:
         "alfred_email": bool(s.alfred_email_app_password),
     }
     checks.update(await asyncio.to_thread(pc_checks, b))  # 4 Dec 2026: disk space and the website's file count
+    if time.time() - float(b.get("health.ssl_checked") or 0) > 43200:  # twice a day: the website's certificate
+        days = await asyncio.to_thread(cert_days_left, "kineticwebdesigns.co.uk")
+        if days is not None:
+            b.set("health.ssl_days_left", days)
+        b.set("health.ssl_checked", time.time())
+    if b.get("health.ssl_days_left") is not None:
+        checks["website_certificate"] = int(b.get("health.ssl_days_left")) >= 14
     if s.alfred_email_app_password:  # 4 Dec 2026: a broken Gmail log-in stops Vera silently, so try it every 30 minutes
         if time.time() - float(b.get("health.gmail_checked") or 0) > 1800:
             checks["gmail_login"] = await asyncio.to_thread(gmail_ok, s)
@@ -1430,6 +1455,9 @@ async def _vet_and_send(ctx: Ctx, p: dict | None, name: str, to: str, subject: s
     if cloud_backup.enabled(b) and await cloud_backup.in_reserve(ctx, to):  # only its claim may send it: never twice
         return f"held back {name} (already checked and waiting in the cloud reserve)"
     problems = outbox.rule_check(subject, body, link, first, free)
+    wrong = outbox.name_problem(body, name)
+    if wrong:
+        problems.append(wrong)
     if problems:
         if p:
             b.set(f"skip.{p['id']}", "failed checks: " + ", ".join(problems))

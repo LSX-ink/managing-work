@@ -657,7 +657,21 @@ def praise_and_gap(p: dict, brain=None) -> tuple[str, str]:
     return praise, gap
 
 
+DM_LIMIT = 1000  # owner, 30 Nov 2026: one Instagram message under 1,000 characters
+CHANGES_SHORT = ("Happy with your current site? We can look after it from £20 a month: changes made within 2 hours, "
+                 "with a preview first.")
+
+
 def dm_text(settings, p: dict, link: str, brain=None) -> str:
+    """The DM, kept under DM_LIMIT: when the full version runs over (4 Dec 2026: 1,003 to 1,041 characters), the
+    care-plan paragraph is said in one short line instead."""
+    text = _dm_text(settings, p, link, brain)
+    if len(text) >= DM_LIMIT:
+        text = text.replace(CHANGES_OFFER, CHANGES_SHORT)
+    return text
+
+
+def _dm_text(settings, p: dict, link: str, brain=None) -> str:
     """The Instagram DM the owner sends by hand. Short (owner, 26 Oct 2026: "the message as an integrity can't be long"):
     their rating, the concept in their own colours, that it's only a mock-up, our website, an easy reply. Stays also say
     the model and drone flight are representative and more photos make it exactly their place."""
@@ -832,6 +846,19 @@ async def refresh_mockup(ctx, row: dict) -> str:
 # within 2 hours. No mock-up, so it has its own must-haves.
 CARE_MUST = [("Alfred", "Alfred's signature"), ("Reply STOP", "the opt-out line"),
              ("within 2 hours", "the 2-hour promise"), ("£25 a month", "the care plan price")]
+
+
+def name_problem(body: str, name: str) -> str:
+    """4 Dec 2026: the email must be about the business it's going to. Its name (without a branch or town tag) has to
+    appear; a free AI rewrite or a mixed-up lead would otherwise greet the wrong shop."""
+    if not name:
+        return ""
+    base = _base_name({"name": name}).lower()
+    words = [w for w in re.findall(r"[a-z0-9]+", base) if len(w) > 2 and w not in ("the", "and", "ltd", "limited")]
+    text = re.sub(r"[^a-z0-9]+", " ", body.lower())
+    if base in body.lower() or not words or all(w in text.split() for w in words):
+        return ""
+    return f"the business name ({_base_name({'name': name})}) isn't in the email"
 
 
 def rule_check(subject: str, body: str, link: str, first: bool, free: bool = False, care: bool = False) -> list[str]:
