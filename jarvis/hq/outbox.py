@@ -161,12 +161,21 @@ def closed_or_busy(row: dict | None) -> bool:
 
 MIN_REVIEWS = 25    # fewer reviews than this: too small or too quiet to be making real money
 MIN_RATING = 3.8    # customers like them: they're worth helping, and they'll care about how they look online
+NEW_COMPANY_SCORE = 12.0  # a company Companies House registered in the last two weeks (hq/new_companies): after the
+# busy, well-reviewed leads, but still in the trade mix
+
+
+def new_company(p: dict) -> bool:
+    """Found through Hawk's new UK companies search (hq/new_companies), so it has only just started."""
+    return p.get("source") == "companies_house_new"
 
 
 def busy_score(p: dict) -> float:
     """How likely this business is open, busy and making money, from what Google shows: lots of reviews (customers
     keep coming), a good rating, and (once Vera has read their site) online booking that people use. 0 = skip."""
     reviews, rating = int(p.get("reviews") or 0), float(p.get("rating") or 0)
+    if new_company(p) and reviews < MIN_REVIEWS and str(p.get("status") or "").lower() not in ("closed", "dead"):
+        return NEW_COMPANY_SCORE  # just started: no reviews yet, but a real, trading limited company
     if reviews < MIN_REVIEWS or rating < MIN_RATING or str(p.get("status") or "").lower() in ("closed", "dead"):
         return 0.0
     score = min(reviews, 1500) ** 0.5 * 2 + (rating - 3.5) * 10
@@ -246,7 +255,7 @@ def candidates(settings, ltd: set | None = None) -> list[dict]:
     limited companies (PECR allows a cold email to them even when the name doesn't say Ltd)."""
     out = []
     for p in _fresh_busy(settings):
-        if not p.get("website") or kf.social_only(p) or no_email_country(p):
+        if not p.get("website") or kf.social_only(p) or no_email_country(p) or p.get("dm_only"):
             continue
         country = p.get("country") or world.HOME
         if not (world.cold_email_ok(country, p["name"]) or (ltd and p["id"] in ltd)):
@@ -263,7 +272,7 @@ def sole_traders(settings, ltd: set) -> list[dict]:
     """Busy leads we can't cold-email (UK sole traders and partnerships under PECR, and countries where a sales
     email needs consent first): the owner DMs these by hand."""
     return [p for p in _fresh_busy(settings) if (not world.cold_email_ok(p.get("country") or world.HOME, p["name"])
-            and p["id"] not in ltd) or not p.get("website") or kf.social_only(p)]  # no site to email from: a DM, anywhere
+            and p["id"] not in ltd) or not p.get("website") or kf.social_only(p) or p.get("dm_only")]  # no site to email from: a DM, anywhere
 
 
 # ---- Companies House: is a UK lead a limited company? -------------------------------------------------
@@ -796,7 +805,11 @@ def first_email(settings, p: dict, link: str, brain=None) -> tuple[str, str]:
     ask = ("Would it help if I showed you how online booking with deposits would work for you? Just reply 'yes' "
            "and I'll send it over." if busy(p) and books(p) else
            "Just reply 'yes' if you'd like to talk it through, it only takes 10 minutes.")
-    body = (f"Hi {name} team,\n\nI came across you on Google, and {praise}\n\n{gap}\n\n"
+    # a business Companies House registered days ago (hq/new_companies) has no reviews to praise. Not
+    # "Congratulations": that's spam-filter wording (SPAMMY), so it would fail Vera's own check.
+    hello = (f"I saw you've just started {name}, and wanted to wish you all the best with it."
+             if new_company(p) and reviews < 25 else f"I came across you on Google, and {praise}")
+    body = (f"Hi {name} team,\n\n{hello}\n\n{gap}\n\n"
             "So I put together a free concept of what your website could look like, using your own photos and "
             f"reviews. You can open it on your phone here: {link}\n\n{MOCKUP_NOTE}\n\n{st.PREVIEW}\n\n"
             + (f"If you like it, {price.group(1)[0].lower() + price.group(1)[1:]} If not, no problem at all.\n\n" if price else "")
@@ -928,13 +941,13 @@ async def ai_check(ctx, p: dict, subject: str, body: str) -> tuple[bool, str]:
               "it is addressed to the right business; every claim about their website is plausible from the facts; "
               "it is polite, professional, honest and specific; British English; no made-up facts, prices or "
               "promises beyond: websites from £395 (or the local equivalent), half when we start building and half "
-              "once complete (a Shopify store redesign is from £595 or the local equivalent), a free home page mock-up we really made for them (its link is in the facts as free_mockup_we_made), 'see your design before you pay anything', anything about their current website taken from site_check (our automated check of it, which is real), the offer to look after a website they already have (monthly changes to the wording, design and pictures for £20 a month for a single page, £25 for up to 5 pages, £30 for more than 5 pages: our real hosting-and-care plans, owner 15-16 Nov 2026), the rebuild offer (owner, 3 Dec 2026, real: we rebuild the website of a business that has a weak one as part of our monthly care plan, £20 a month for one page, £25 for up to 5 pages, £30 for more, picked at checkout, no contract, cancel any time, with a free preview first; when the facts say free_offer is true, the email offers this instead of a mock-up and the website price, and needs no mock-up link), the care plan line 'business websites starting at £25 a month' (our real plan for a website of up to 5 pages), our free-offer form at kineticwebdesigns.co.uk/free/ (real, owner 30 Nov 2026), a 'What we do' line describing our websites, online shops, Shopify stores and monthly care plans, the bold line saying that if they join our website maintenance plan and it's not for them they can cancel any time, and that we believe we can build a long-lasting relationship (owner, 30 Nov 2026, real; ** marks bold text), the opt-out line 'Don't want emails from us? Reply STOP.' (real), that we make the changes a business asks for within 2 hours of them emailing us, send them a preview first, and only put the changes live once they're happy (owner, 30 Nov 2026, real), an invitation to follow "
+              "once complete (a Shopify store redesign is from £595 or the local equivalent), a free home page mock-up we really made for them (its link is in the facts as free_mockup_we_made), 'see your design before you pay anything', anything about their current website taken from site_check (our automated check of it, which is real), the offer to look after a website they already have (monthly changes to the wording, design and pictures for £20 a month for a single page, £25 for up to 5 pages, £30 for more than 5 pages: our real hosting-and-care plans, owner 15-16 Nov 2026), the rebuild offer (owner, 3 Dec 2026, real: we rebuild the website of a business that has a weak one as part of our monthly care plan, £20 a month for one page, £25 for up to 5 pages, £30 for more, picked at checkout, no contract, cancel any time, with a free preview first; when the facts say free_offer is true, the email offers this instead of a mock-up and the website price, and needs no mock-up link), the care plan line 'business websites starting at £25 a month' (our real plan for a website of up to 5 pages), our free-offer form at kineticwebdesigns.co.uk/free/ (real, owner 30 Nov 2026), a 'What we do' line describing our websites, online shops, Shopify stores and monthly care plans, the bold line saying that if they join our website maintenance plan and it's not for them they can cancel any time, and that we believe we can build a long-lasting relationship (owner, 30 Nov 2026, real; ** marks bold text), the opt-out line 'Don't want emails from us? Reply STOP.' (real), that we make the changes a business asks for within 2 hours of them emailing us, send them a preview first, and only put the changes live once they're happy (owner, 30 Nov 2026, real), when the facts include incorporated (the date Companies House registered the company, real), wishing them well on just starting their business, an invitation to follow "
               "Kinetic Web Designs on Instagram (instagram.com/kineticwebdesigns, our real account); it is signed by "
               "Alfred; it has an opt-out line. (30 Nov 2026: everything in the list above is ALLOWED, not required: never hold an email because one of those things is missing. What is required is only the right business, honest claims, signed by Alfred and an opt-out line.) Our own phone number and website in the signature are real (8 Nov 2026: "
               "follow-ups were held for them); our own postal address in the signature is real and allowed (US and Canadian law require one, so emails to the US and Canada carry it; 17 Nov 2026: one was wrongly held for it), and 'from about £395' or its local equivalent is fine. A price in the business's own currency (e.g. $499 or €459) is the "
               "local equivalent of £395 and is fine. For a follow-up, the date of our first email is in the facts "
               "(first_email_sent) and is real, and when made_them_an_updated_mockup is true the new design and its link are real. Reply with ONLY JSON: {\"approve\": true|false, \"reason\": \"...\"}.\n\n"
-              f"Business facts: {json.dumps({k: p.get(k) for k in ('name', 'kind', 'town', 'country', 'website', 'rating', 'reviews', 'first_email_sent', 'messages_so_far', 'made_them_an_updated_mockup', 'site_check', 'free_mockup_we_made', 'free_offer') if p.get(k) not in (None, '')})}\n\n"
+              f"Business facts: {json.dumps({k: p.get(k) for k in ('name', 'kind', 'town', 'country', 'website', 'rating', 'reviews', 'first_email_sent', 'messages_so_far', 'made_them_an_updated_mockup', 'site_check', 'free_mockup_we_made', 'free_offer', 'incorporated') if p.get(k) not in (None, '')})}\n\n"
               f"Subject: {subject}\n\n{body}")
     try:
         text = await ctx.ask_ai(prompt, 2500)
@@ -1385,7 +1398,9 @@ def free_offer_email(settings, p: dict, contact: str = "") -> tuple[str, str]:
     stood = (f"{float(rating):.1f}★ rating from {reviews:,} Google reviews" if rating and reviews >= 25
              else "Google reviews")
     body = (f"Hi {contact or name + ' team'},\n\n"
-            f"I came across {name} and your {stood} stood out. Your website isn't doing you justice yet: {free_issue(p)}\n\n"
+            + (f"I saw you've just started {name}, and wanted to wish you all the best with it. " if new_company(p) and reviews < 25
+               else f"I came across {name} and your {stood} stood out. ")
+            + f"Your website isn't doing you justice yet: {free_issue(p)}\n\n"
             # owner, 30 Nov 2026: we know they have a site; developers often build one and move on; we'll look
             # after theirs and they just email what they need
             "We know you already have a website, and I'm sure there are changes you'd like to make. Often the "
