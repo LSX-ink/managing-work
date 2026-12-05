@@ -30,7 +30,11 @@ from hq import outbox
 SOURCE = "companies_house_new"
 SEARCH = outbox.CH + "/advanced-search/get-results"
 DAYS = 14             # incorporated in the last two weeks
-GROUPS_PER_RUN = 4    # SIC groups read each run, taking turns: 4 page reads a day (the window is 14 days, so none is missed)
+GROUPS_PER_RUN = 4    # (kept for settings that name it) see CORE_CODES / ROTATE_PER_RUN
+# The search's SIC box takes ONE code ("43210,43220" is refused: "Enter a valid SIC code"; checked live 5 Dec 2026),
+# so each code is its own read. The codes our customers mostly file under are read every run; the rest take turns.
+CORE_CODES = ["43210", "43220", "43341", "43910", "43999", "81210", "81221", "96020", "96040", "56102"]
+ROTATE_PER_RUN = 4    # other codes read each run, taking turns
 PER_DAY = 20          # new companies looked up on Google Places a day (settings.new_companies_per_day); each costs a call
 PAUSE = 4             # seconds between Companies House reads
 SEEN_KEEP = 5000      # company numbers remembered as already looked up
@@ -73,6 +77,8 @@ SIC_KIND = {
 }
 PREFIX_KIND = (("42", "contractor"), ("43", "builder"), ("47", "shop"), ("55", "guest house"), ("56", "restaurant"))
 OURS = {c for _, _, codes in GROUPS for c in codes}
+ALL_CODES = [c for _, _, codes in GROUPS for c in codes]
+KIND_OF_CODE = {c: kind for _, kind, codes in GROUPS for c in codes}
 SHELL_SIC = {"64209", "68209", "70100", "99999", "74990"}  # holding, letting own property, head office, dormant, other
 SHELL_NAME = re.compile(r"\b(holdings?|investments?|properties|property holdings|ventures|group|capital)\b", re.I)
 # A registered office at a formation agent or an accountant: the town there says nothing about where they trade
@@ -90,7 +96,9 @@ MONTHS = {m: i for i, m in enumerate(("january", "february", "march", "april", "
                                       "september", "october", "november", "december"), 1)}
 DATE_WORDS = re.compile(r"\b(\d{1,2}) (" + "|".join(MONTHS) + r") (\d{4})\b", re.I)
 DATE_NUMS = re.compile(r"\b(\d{2})/(\d{2})/(\d{4})\b")
-COMPANY_LINK = re.compile(r'<a\b[^>]*href="/company/([A-Z0-9]{8})"[^>]*>(.*?)</a>', re.S | re.I)
+# The live page writes the link unquoted (href=/company/17594513), so quotes are optional (5 Dec 2026)
+COMPANY_LINK = re.compile(r'<a\b[^>]*href=["\']?/company/([A-Z0-9]{8})["\']?(?=[\s>])[^>]*>(.*?)</a>', re.S | re.I)
+HIDDEN = re.compile(r'<span[^>]*govuk-visually-hidden[^>]*>.*?</span>', re.S | re.I)  # "(link opens a new window)"
 BREAKS = re.compile(r"<br\s*/?>|</(?:td|th|p|div|li|dd|dt|span|h\d)>", re.I)
 
 
@@ -125,6 +133,7 @@ def parse_results(text: str) -> list[dict]:
     that's what came back, is read too."""
     if text.lstrip().lower().startswith("company_name"):
         return parse_csv(text)
+    text = HIDDEN.sub("", text)
     links = list(COMPANY_LINK.finditer(text))
     out, seen = [], set()
     for i, m in enumerate(links):
@@ -236,7 +245,7 @@ def search_params(codes: list[str], today: date, page: int = 1) -> dict:
     """The advanced search's query: active companies incorporated in the last DAYS days with these SIC codes. The
     dates go both as dd/mm/yyyy and as the form's day, month and year boxes, so either way of reading them works."""
     start = today - timedelta(days=DAYS)
-    params = {"status": "active", "sicCodes": ",".join(codes),
+    params = {"status": "active", "sicCodes": codes[0] if len(codes) == 1 else ",".join(codes),
               "incorporationFromDate": start.strftime("%d/%m/%Y"), "incorporationToDate": today.strftime("%d/%m/%Y")}
     for side, d in (("From", start), ("To", today)):
         params.update({f"incorporation{side}Day": d.day, f"incorporation{side}Month": d.month,
@@ -286,6 +295,8 @@ async def places_lookup(settings, http, name: str, town: str):
             continue  # someone else, or the accountant or formation agent at their registered office
         if b.get("address") and not POSTCODE.search(b["address"]):
             continue  # not a UK address
+        if town and b.get("address") and town.lower() not in b["address"].lower():
+            continue  # same name, another town: likely a different business (5 Dec 2026: Dudley company, Bristol listing)
         return b
     return None
 
@@ -387,20 +398,22 @@ async def run(ctx, today: date | None = None) -> tuple[int, int]:
     today = today or outbox.uk_now().date()
     since = (today - timedelta(days=DAYS)).isoformat()
     turn = int(b.get("new_companies.turn") or 0)
-    groups = [GROUPS[(turn + i) % len(GROUPS)] for i in range(min(GROUPS_PER_RUN, len(GROUPS)))]
-    b.set("new_companies.turn", turn + len(groups))
+    others = [c for c in ALL_CODES if c not in CORE_CODES]
+    rotate = [others[(turn + i) % len(others)] for i in range(min(ROTATE_PER_RUN, len(others)))] if others else []
+    b.set("new_companies.turn", turn + len(rotate))
     rows = st.rows_of(s, st.PROSPECTS)
     seen = set(_seen(b))
     fresh, read = [], 0
-    for label, default_kind, codes in groups:
-        page = int(b.get(f"new_companies.page.{label}") or 1)
+    for code in CORE_CODES + rotate:
+        default_kind = sic_kind(code) or KIND_OF_CODE.get(code, "")
+        page = int(b.get(f"new_companies.page.{code}") or 1)
         if read:
             await asyncio.sleep(PAUSE)
         read += 1
         try:
-            got = await fetch(ctx.http, codes, today, page)
+            got = await fetch(ctx.http, [code], today, page)
         except Exception as e:
-            b.log("scout", f"Companies House didn't answer the {label} search: {e}"[:200], "warn")
+            b.log("scout", f"Companies House didn't answer the SIC {code} search: {e}"[:200], "warn")
             continue
         new_here = 0
         for c in got:
@@ -411,7 +424,7 @@ async def run(ctx, today: date | None = None) -> tuple[int, int]:
             fresh.append((c, kind))
             new_here += 1
         # a page with new companies on it: read the next page next time; none: back to the newest
-        b.set(f"new_companies.page.{label}", page + 1 if new_here and len(got) >= 10 else 1)
+        b.set(f"new_companies.page.{code}", page + 1 if new_here and len(got) >= 10 else 1)
     fresh.sort(key=lambda ck: ck[0].get("incorporated") or "", reverse=True)
     mixed = outbox.mix_trades([{"kind": k, "_c": c} for c, k in fresh])
     limit = int(b.get("settings.new_companies_per_day") or PER_DAY)

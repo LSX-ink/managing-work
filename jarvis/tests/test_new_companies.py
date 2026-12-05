@@ -178,7 +178,8 @@ def test_run_looks_up_contacts_and_logs_once_a_weekday_morning(tmp_path, monkeyp
     monkeypatch.setattr(outbox, "uk_now", lambda: monday)
     said = asyncio.run(agents.new_companies_once(ctx))
     assert said == "found 3 new companies, 1 with contact details"  # electrician, beauty salon, roofer
-    assert len(reads) == nc.GROUPS_PER_RUN
+    assert len(reads) == len(nc.CORE_CODES) + nc.ROTATE_PER_RUN
+    assert all(len(codes) == 1 for codes in reads)  # the search takes one SIC code at a time
     assert any(e["text"] == said for e in ctx.brain.events())
     rows = st.rows_of(ctx.settings, st.PROSPECTS)
     assert [r["name"] for r in rows] == ["Brightwire Electrical"]
@@ -238,3 +239,16 @@ def test_contact_finding_email_instagram_or_skip(tmp_path, monkeypatch):
     ctx.settings = dataclasses.replace(ctx.settings, google_places_key="")
     assert asyncio.run(nc.contact_of(ctx, c1, "electrician")) is nc.NO_LOOKUP  # tried again another day
     assert outbox.sole_traders  # the DM path is the existing one
+
+
+def test_live_markup_unquoted_links_and_hidden_text():
+    """5 Dec 2026, the live page: unquoted hrefs and a hidden "(link opens a new window)" in every name."""
+    from hq import new_companies as nc
+    page = ('<table><tr><td><a class="govuk-link" href=/company/17594513 target="_blank">PRECISE ELECTRICAL '
+            'SOLUTIONS LIMITED<span class="govuk-visually-hidden">(link opens a new window)</span></a></td>'
+            '<td>Active</td><td>1 December 2026</td><td>12 High Street, Dudley, DY1 1AA</td><td>43210</td></tr></table>')
+    got = nc.parse_results(page)
+    assert [c["number"] for c in got] == ["17594513"]
+    assert got[0]["name"] == "PRECISE ELECTRICAL SOLUTIONS LIMITED"
+    assert got[0]["sic"] == ["43210"]
+    assert nc.search_params(["43210"], __import__("datetime").date(2026, 12, 5))["sicCodes"] == "43210"
