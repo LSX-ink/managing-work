@@ -252,3 +252,22 @@ def test_live_markup_unquoted_links_and_hidden_text():
     assert got[0]["name"] == "PRECISE ELECTRICAL SOLUTIONS LIMITED"
     assert got[0]["sic"] == ["43210"]
     assert nc.search_params(["43210"], __import__("datetime").date(2026, 12, 5))["sicCodes"] == "43210"
+
+
+def test_live_row_markup_with_list_lines():
+    """5 Dec 2026, the live results: a heading link, then a list of lines. The first </li> isn't the company's end."""
+    from hq import new_companies as nc
+    page = ('<li class="type-company"><h2><a class="govuk-link" href=/company/17594513 target="_blank">PRECISE '
+            'ELECTRICAL SOLUTIONS LIMITED<span class="govuk-visually-hidden">(link opens a new window)</span></a></h2>'
+            '<ul><li>Private limited company</li><li>17594513 - Incorporated on 22 November 2026</li>'
+            '<li>121 Brownswall Road, Dudley, England DY3 3NS</li><li>SIC codes - 43210</li></ul></li>')
+    c = nc.parse_results(page)[0]
+    assert c["incorporated"] == "2026-11-22" and c["sic"] == ["43210"]
+    assert nc.town_of(c["address"]) == "Dudley"
+    assert nc.town_of("66 Paul Street, London, England EC2A 4NE") == ""  # a formation agent's address
+
+
+def test_same_name_needs_only_generic_extra_words():
+    from hq import new_companies as nc
+    assert nc.same_name("Precise Electrical", "Precise Electrical Solutions Ltd")
+    assert not nc.same_name("Cleaning Solutions UK", "Cleaning Solutions North West Ltd")
