@@ -205,6 +205,17 @@ async def settings(body: dict):
         BRAIN.set("settings.videos", bool(body["videos"]))
     if "send_per_day" in body:  # Vera's daily cap on first emails
         BRAIN.set("settings.send_per_day", max(0, min(int(body["send_per_day"]), 40)))
+    if "hawk_assistants" in body:  # Hawk's assistants Kite, Falcon and Owl, all together (owner, 5 Dec 2026)
+        BRAIN.set("settings.hawk_assistants", bool(body["hawk_assistants"]))
+    if "hawk_two_searches" in body:
+        BRAIN.set("settings.hawk_two_searches", bool(body["hawk_two_searches"]))
+    for name in ("kite", "falcon", "owl"):  # each on its own: on/off and leads a run
+        if name in body:
+            BRAIN.set(f"settings.hawk_assistant.{name}", bool(body[name]))
+        if f"{name}_per_run" in body:
+            from hq import hawk_assistants
+            BRAIN.set(f"settings.{name}_per_run", max(0, min(int(body[f"{name}_per_run"]),
+                                                             hawk_assistants.MAX_PER_RUN[name])))
     if "free_offer" in body or "free_offer_target" in body:  # the free website offer (owner, 24 Nov 2026)
         offer = dict(BRAIN.get("settings.free_offer") or {})
         if "free_offer" in body:

@@ -333,8 +333,58 @@ def _trade(b: Brain) -> str:
     return b.get("settings.trade", "barbers")
 
 
+SCOUT_TIMES = tuple(f"{h:02d}:30" for h in range(7, 18))  # 4 Nov 2026: every hour of the working day
+
+
 async def scout(ctx: Ctx) -> str:
-    """Finds fresh independent businesses with weak or no websites, round the UK and the world."""
+    """Finds fresh independent businesses with weak or no websites, round the UK and the world. His three assistant
+    hunters (owner, 5 Dec 2026: Kite, Falcon and Owl, hq/hawk_assistants) work alongside him in the same run."""
+    from hq import hawk_assistants
+    new_note = await new_companies_once(ctx)
+    hunt, helpers = await asyncio.gather(_hunts(ctx), hawk_assistants.run_all(ctx), return_exceptions=True)
+    if isinstance(hunt, BaseException):
+        raise hunt  # Hawk's own search failing is still his problem to report (the assistants have logged theirs)
+    if isinstance(helpers, BaseException):
+        ctx.brain.log("scout", f"his assistants hit a problem: {helpers}"[:300], "warn")
+        helpers = []
+    return "; ".join([hunt] + ([new_note] if new_note else []) + list(helpers))
+
+
+async def _hunts(ctx: Ctx) -> str:
+    """Hawk's searches this run: one city and trade, and a second one when it fits the Google Places limit."""
+    said = [await _hunt(ctx)]
+    if second_search_ok(ctx.settings, ctx.brain, datetime.now()):
+        try:
+            said.append(await _hunt(ctx))
+        except Exception as e:  # the second search is a bonus: never lose the first one's report over it
+            ctx.brain.log("scout", f"the second search didn't work: {e}"[:300], "warn")
+    return "; ".join(said)
+
+
+def second_search_ok(s: Settings, b: Brain, now: datetime) -> bool:
+    """Hawk searches two city/trade combos a run instead of one (owner, 5 Dec 2026) only inside the existing Google
+    Places limit (JARVIS_PLACES_MAX_CALLS): after the second search, the calls left must still cover a full search
+    at every one of Hawk's remaining runs today, plus the morning's new-companies lookups while they're still to come,
+    so the second search never takes a call his usual searches would need, and the limit itself is never raised.
+    Without a Places key, searches use OpenStreetMap, which is free. Off with settings.hawk_two_searches = False."""
+    import kinetic_find as kf
+    from hq import new_companies, outbox
+    if not b.get("settings.hawk_two_searches", True):
+        return False
+    if not getattr(s, "google_places_key", ""):
+        return True
+    later = sum(1 for t in SCOUT_TIMES if t > now.strftime("%H:%M"))
+    reserve = kf.PLACES_PAGES * later  # a full search at each of today's runs still to come
+    uk = outbox.uk_now()
+    if b.get("settings.new_companies", True) and uk.hour < 12 and not outbox.weekend(uk) and \
+            not b.get(f"scout.new_companies.{uk.date().isoformat()}"):
+        reserve += int(b.get("settings.new_companies_per_day") or new_companies.PER_DAY)
+    left = s.places_max_calls - kf.places_used["calls"]
+    return left >= kf.PLACES_PAGES + reserve
+
+
+async def _hunt(ctx: Ctx) -> str:
+    """One search: the next city (three world runs to every UK one) and the next trade in the mix."""
     import kinetic_find as kf
     import kinetic_store as st
     s, b = ctx.settings, ctx.brain
@@ -342,7 +392,6 @@ async def scout(ctx: Ctx) -> str:
     # owner, 3 Nov 2026: "focus on other countries, not just UK": three world runs to every UK one
     city = UK_CITIES[(turn // 4) % len(UK_CITIES)] if turn % 4 == 0 else WORLD_CITIES[(turn - turn // 4 - 1) % len(WORLD_CITIES)]
     trade = _trade(b)
-    new_note = await new_companies_once(ctx)
     b.set("scout.turn", turn + 1)
     b.set("scout.trade_turn", b.get("scout.trade_turn", 0) + 1)
     before = {r.get("id") for r in st.rows_of(s, st.PROSPECTS)}
@@ -353,7 +402,7 @@ async def scout(ctx: Ctx) -> str:
     b.log("scout", f"found {new} new {trade} leads in {city} ({no_site} with no website)", "win" if new else "info",
           {"city": city, "new": new})
     b.set("leads.total", len(rows))
-    return f"{new} new leads in {city}" + (f"; {new_note}" if new_note else "")
+    return f"{new} new leads in {city}"
 
 
 async def new_companies_once(ctx: Ctx) -> str:
@@ -441,10 +490,14 @@ async def dm_list(ctx: Ctx, n: int) -> int:
         if b.get(f"ig.none.{p['id']}"):
             continue
         looked += 1
-        handle = p.get("instagram", "").lstrip("@") or await outbox.instagram_handle(ctx.http, p)
+        handle = p.get("instagram", "").lstrip("@") or b.get(f"ig.handle.{p['id']}") or \
+            await outbox.instagram_handle(ctx.http, p)  # ig.handle: found and checked by Owl, Hawk's assistant
         if m := re.search(r"instagram\.com/([A-Za-z0-9_.]{2,30})", handle):  # saved as a full link: just the name
             handle = m.group(1).rstrip(".")
         if not handle:  # the owner needs an @name to find them (asked 23 Oct 2026): only shops that give one
+            b.set(f"ig.none.{p['id']}", True)
+            continue
+        if b.get(f"ig.dead.{handle.lower()}"):  # Owl found no post in six months, or no live profile: never DM'd
             b.set(f"ig.none.{p['id']}", True)
             continue
         ok = b.get(f"ig.ok.{handle.lower()}")
@@ -1530,9 +1583,13 @@ def roster() -> list[Agent]:
     return [
         Agent("ceo", "Atlas", "CEO", "👑", "#f5c84c", "Reads the brain each morning and sets the day's 3 priorities.",
               times=("07:55",), run=ceo),
-        Agent("scout", "Hawk", "Lead Hunter", "🦅", "#4cc9f0", "Finds fresh businesses with weak or no websites, UK and worldwide.",
+        Agent("scout", "Hawk", "Lead Hunter", "🦅", "#4cc9f0",
+              "Finds fresh businesses with weak or no websites, UK and worldwide, two cities a run when the Google "
+              "limit allows. With his 3 assistants Kite, Falcon and Owl working alongside him: Kite digs out email "
+              "addresses for Vera, Falcon audits websites four at a time for the free rebuild offer, and Owl checks "
+              "Instagram accounts are active before they go on the DM list.",
               # 4 Nov 2026: four runs a day ran Vera out of leads by 1pm; now every hour of the working day
-              times=tuple(f"{h:02d}:30" for h in range(7, 18)), run=scout),
+              times=SCOUT_TIMES, run=scout),
         Agent("closer", "Blade", "Closer", "🗡️", "#f72585", "Each morning: your Instagram DM list (with @names and mock-ups), plus follow-ups due. Drafts only.",
               times=("09:05", "13:05"), run=closer),
         Agent("concierge", "Echo", "Concierge", "💬", "#b5179e", "Watches Instagram DMs and comments Alfred answers; flags what needs you.",
