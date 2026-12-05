@@ -1451,3 +1451,29 @@ def test_to_do_untick_undo_and_move_to_the_top(tmp_path):
     assert ask("clear the shopping list").startswith("Cleared the shopping list.")
     assert ask("undo that") == "Put the shopping list back: milk."
     assert "call the bank" not in todo.open_items(en)
+
+
+def test_when_did_i_last_do_something(tmp_path):
+    import datetime as dt
+    from brain import _done_last_answer, instant_answer, tidy_request
+    en = Settings(speech_lang="en-GB", memory_dir=str(tmp_path))
+    mon = dt.datetime(2026, 11, 30, 8, 15)
+    assert _done_last_answer("I've just fed the cat", en, mon) == "Noted, you fed the cat at 08:15."
+    assert _done_last_answer("log that I took my tablets", en, mon) == "Noted, you took your tablets at 08:15."
+    later = mon + dt.timedelta(hours=3)
+    assert _done_last_answer("when did I last feed the cat", en, later) == "You last fed the cat today at 08:15, 3 hours ago."
+    assert _done_last_answer("have I taken my tablets today?", en, later) == "Yes, you took your tablets today at 08:15, 3 hours ago."
+    tue = mon + dt.timedelta(days=1, hours=1)
+    assert _done_last_answer("did I take my tablets today", en, tue) == "Not today. You last took your tablets yesterday at 08:15, 25 hours ago."
+    assert _done_last_answer("have I taken my tablets this week", en, tue).startswith("Yes, you took your tablets yesterday")
+    assert _done_last_answer("how long since I watered the plants", en, tue) == \
+        "I haven't got a note of that. Next time, say \"I've just watered the plants\" and I'll remember when."
+    assert _done_last_answer("I just watered the plants", en, tue) == "Noted, you watered the plants at 09:15."
+    fri = mon + dt.timedelta(days=4)
+    assert _done_last_answer("when was the last time I watered the plants?", en, fri) == "You last watered the plants on Tuesday at 09:15, 3 days ago."
+    assert _done_last_answer("I've just fed the cat", en, fri) == "Noted, you fed the cat at 08:15."
+    assert _done_last_answer("when did I feed the cat", en, fri + dt.timedelta(minutes=20)) == "You last fed the cat today at 08:15, 20 minutes ago."
+    assert _done_last_answer("I've just sent you an email", en, fri) is None
+    assert _done_last_answer("when did I last go to the gym", en, fri) is None
+    assert instant_answer(tidy_request("Alfred, I've just changed the bed sheets"), en).startswith("Noted, you changed the bed sheets at ")
+    assert instant_answer("when did I last change the sheets?", en).startswith("You last changed the bed sheets today at ")
