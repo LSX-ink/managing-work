@@ -38,6 +38,10 @@ ROTATE_PER_RUN = 4    # other codes read each run, taking turns
 PER_DAY = 20          # new companies looked up on Google Places a day (settings.new_companies_per_day); each costs a call
 PAUSE = 4             # seconds between Companies House reads
 SEEN_KEEP = 5000      # company numbers remembered as already looked up
+# Brand-new companies are mostly not on Google yet, so one with nothing found is looked up again later.
+RECHECK_DAYS = [21, 21]  # again 3 weeks after the first look, then 3 weeks after that (6 weeks), then dropped
+RECHECK_SHARE = 2        # at most 1/RECHECK_SHARE of the day's lookups go to re-checks; new companies get the rest
+RECHECK_KEEP = 3000      # companies waiting for a re-check
 
 # The searches, each one SIC group with the kind a company in it is filed under when its row shows no SIC code.
 # SIC 2007 codes. 41100 (development of building projects) is left out: property developers, not trades.
@@ -411,6 +415,19 @@ def _remember(brain, numbers: list[str]) -> None:
         brain.set("new_companies.seen", (_seen(brain) + numbers)[-SEEN_KEEP:])
 
 
+def _rechecks(brain) -> list[dict]:
+    return [r for r in (brain.get("new_companies.recheck") or []) if isinstance(r, dict) and r.get("number")]
+
+
+def _schedule(waiting: list[dict], c: dict, kind: str, today: date, tries: int) -> None:
+    """Put a company with nothing found back on the list for another look, or drop it after its last one."""
+    if tries >= len(RECHECK_DAYS):
+        return
+    waiting.append({"number": c["number"], "name": c.get("name", ""), "address": c.get("address", ""),
+                    "incorporated": c.get("incorporated", ""), "sic": c.get("sic") or [], "kind": kind,
+                    "tries": tries, "due": (today + timedelta(days=RECHECK_DAYS[tries])).isoformat()})
+
+
 async def run(ctx, today: date | None = None) -> tuple[int, int]:
     """One morning's run: (new companies found in our trades, how many had contact details and were stored)."""
     s, b = ctx.settings, ctx.brain
@@ -447,16 +464,31 @@ async def run(ctx, today: date | None = None) -> tuple[int, int]:
     fresh.sort(key=lambda ck: ck[0].get("incorporated") or "", reverse=True)
     mixed = outbox.mix_trades([{"kind": k, "_c": c} for c, k in fresh])
     limit = int(b.get("settings.new_companies_per_day") or PER_DAY)
+    # companies looked up before with nothing found, whose next look is due (oldest due first)
+    waiting = _rechecks(b)
+    due = sorted((r for r in waiting if str(r.get("due") or "") <= today.isoformat()), key=lambda r: r["due"])
+    due = [r for r in due if not known(rows, r)]
+    again = due[:max(limit // RECHECK_SHARE, limit - len(mixed))]
+    due_numbers = {r["number"] for r in due}
+    waiting = [r for r in waiting if r["number"] not in due_numbers]
+    waiting += [r for r in due[len(again):]]  # due but not reached today: kept for the next run
+    todo = [(r, r.get("kind") or "", int(r.get("tries") or 0) + 1) for r in again] + \
+           [(item["_c"], item["kind"], 0) for item in mixed[:max(0, limit - len(again))]]
     found, looked = [], []
-    for item in mixed[:limit]:
-        c = item["_c"]
-        p = await contact_of(ctx, c, item["kind"])
+    for c, kind, tries in todo:
+        p = await contact_of(ctx, c, kind)
         if p is NO_LOOKUP:
+            if tries:
+                waiting.append(next(r for r in again if r["number"] == c["number"]))
             continue  # not remembered: it's looked up on another day
-        looked.append(c["number"])
+        if not tries:
+            looked.append(c["number"])
         if p and not known(rows, {"number": c["number"], "name": p["name"]}) and \
                 not any(r.get("google") and r.get("google") == p.get("google") for r in rows):
             found.append(p)
+        elif not p:
+            _schedule(waiting, c, kind, today, tries)
     _remember(b, looked)
+    b.set("new_companies.recheck", waiting[-RECHECK_KEEP:])
     stored = store(s, b, found)
     return len(fresh), len(stored)
