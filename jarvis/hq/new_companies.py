@@ -83,7 +83,7 @@ SHELL_SIC = {"64209", "68209", "70100", "99999", "74990"}  # holding, letting ow
 SHELL_NAME = re.compile(r"\b(holdings?|investments?|properties|property holdings|ventures|group|capital)\b", re.I)
 # A registered office at a formation agent or an accountant: the town there says nothing about where they trade
 AGENT_ADDRESS = re.compile(r"kemp house|160 city road|wenlock road|shelton street|old gloucester street|"
-                           r"\bc/o\b|care of|accountan|chartered|formations?\b|company secretar|registered office|"
+                           r"66 paul street|\bc/o\b|care of|accountan|chartered|formations?\b|company secretar|registered office|"
                            r"virtual office|mail ?box|\bp\.?o\.? box", re.I)
 AGENT_NAME = re.compile(r"accountan|bookkeep|chartered|formations?\b|company secretar|tax advis|payroll|"
                         r"virtual office|business centre|registered office", re.I)
@@ -142,7 +142,10 @@ def parse_results(text: str) -> list[dict]:
             continue
         seen.add(number)
         block = text[m.end(): links[i + 1].start() if i + 1 < len(links) else len(text)]
-        end = re.search(r"</tr>|</li>|</article>", block, re.I)
+        # a row or card ends the company; </li> only when there's no row: the live page lists each company's
+        # details as several <li> lines (type, number, address, SIC), so the first </li> isn't the end (5 Dec 2026)
+        end = re.search(r"</tr>|</article>", block, re.I) or re.search(r"</ul>", block, re.I) or \
+            re.search(r"</li>", block, re.I)
         block = block[: end.start()] if end else block[:4000]
         lines = _text(block)
         joined = " | ".join(lines)
@@ -229,7 +232,21 @@ def same_name(found: str, company: str) -> bool:
     if not a or not b:
         return False
     short, long_ = sorted((a, b), key=len)
-    return a == b or "".join(a) == "".join(b) or (len(short) >= 2 and long_[:len(short)] == short)
+    if a == b or "".join(a) == "".join(b):
+        return True
+    # one is the other with only generic words added ("Acme Plumbing" / "Acme Plumbing Services Ltd"); not with
+    # words that name somewhere or something else ("Cleaning Solutions UK" / "Cleaning Solutions North West")
+    extra = long_[len(short):]
+    return len(short) >= 2 and long_[:len(short)] == short and all(w in GENERIC_WORDS for w in extra)
+
+
+def exact_name(found: str, company: str) -> bool:
+    a, b = _words(found), _words(company)
+    return bool(a) and (a == b or "".join(a) == "".join(b))
+
+
+GENERIC_WORDS = {"services", "service", "solutions", "and", "co", "company", "group", "contractors", "contracting",
+                 "specialists", "specialist", "trading", "enterprises", "plc", "llp"}
 
 
 def known(rows: list[dict], c: dict) -> dict | None:
@@ -291,7 +308,9 @@ async def places_lookup(settings, http, name: str, town: str):
         return NO_LOOKUP
     for x in places:
         b = kf.business_of_place(x, town, "GB") if isinstance(x, dict) else None
-        if not b or not same_name(b["name"], name) or AGENT_NAME.search(f"{b['name']} {b['kind']}"):
+        # no town to check against (a formation agent's address): only the exact same name will do (5 Dec 2026)
+        if not b or not (same_name(b["name"], name) if town else exact_name(b["name"], name)) or \
+                AGENT_NAME.search(f"{b['name']} {b['kind']}"):
             continue  # someone else, or the accountant or formation agent at their registered office
         if b.get("address") and not POSTCODE.search(b["address"]):
             continue  # not a UK address
