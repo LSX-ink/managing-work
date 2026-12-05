@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Your changes | Kinetic Web Designs</title>
+<meta name="robots" content="noindex">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Syne:wght@700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/client.css">
+<style>
+  .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+  .row .btn { width: auto; flex: 1 1 180px; }
+  textarea { width: 100%; box-sizing: border-box; font: inherit; margin-top: 10px; }
+  .details { white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<!-- owner, 30 Nov 2026: Approve or Ask for tweaks straight from the preview email -->
+<main class="card" aria-labelledby="t">
+  <a class="brand" href="/">Kinetic Web Designs</a>
+  <h1 id="t">Your changes</h1>
+  <p class="msg bad" id="err" role="alert" hidden></p>
+  <div id="box" hidden>
+    <p class="muted" id="what"></p>
+    <p class="details" id="details"></p>
+    <p><a class="btn ghost" id="preview" target="_blank" rel="noopener">See the preview</a></p>
+    <p class="muted" id="note"></p>
+    <div class="row" id="buttons">
+      <button class="btn" id="ok" type="button">Approve: put it live</button>
+      <button class="btn ghost" id="tw" type="button">Ask for tweaks</button>
+    </div>
+    <div id="tweak" hidden>
+      <textarea id="tnote" rows="4" placeholder="What would you like different?"></textarea>
+      <div class="row"><button class="btn" id="send" type="button">Send</button></div>
+    </div>
+    <p class="muted">Nothing changes on your live website until you approve it.</p>
+  </div>
+  <div id="done" hidden><p class="lede" id="done-text"></p><p><a class="btn ghost" href="/account/#changes">Open my account</a></p></div>
+</main>
+<script>
+(() => {
+  const $ = s => document.querySelector(s);
+  const q = new URLSearchParams(location.search);
+  const id = q.get("id"), t = q.get("t");
+  const err = m => { $("#err").textContent = m || ""; $("#err").hidden = !m; };
+  const finish = text => { $("#box").hidden = true; $("#done").hidden = false; $("#done-text").textContent = text; };
+  async function send(action, note, btn) {
+    btn.disabled = true; err("");
+    const r = await fetch("/api/change-approve", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id, t, action, note }) }).then(async x => ({ ok: x.ok, d: await x.json().catch(() => ({})) }))
+      .catch(() => ({ ok: false, d: { error: "We couldn't reach the server. Try again." } }));
+    btn.disabled = false;
+    if (!r.ok) return err(r.d.error || "That didn't work. Try again.");
+    finish(action === "approve" ? "Thank you. We'll put it live now and email you when it's done."
+      : "Thanks, we've got it. We'll send you a new preview within 2 hours.");
+  }
+  fetch(`/api/change-approve?id=${encodeURIComponent(id || "")}&t=${encodeURIComponent(t || "")}`)
+    .then(async x => ({ ok: x.ok, d: await x.json().catch(() => ({})) })).then(r => {
+      if (!r.ok) return err(r.d.error || "That link has expired. Sign in to your account to see your request.");
+      const d = r.d;
+      $("#what").textContent = `Request #${d.id}: ${d.kind}${d.website ? " for " + d.website : ""}`;
+      $("#details").textContent = d.details || "";
+      if (d.preview_url) $("#preview").href = d.preview_url; else $("#preview").hidden = true;
+      $("#note").textContent = d.preview_note || "";
+      $("#box").hidden = false;
+      if (d.status !== "preview") { $("#buttons").hidden = true;
+        finish(d.status === "approved" || d.status === "done" ? "You've already approved this one: thank you." : "There's no preview waiting on this request right now."); }
+      if (q.get("a") === "tweak") { $("#tweak").hidden = false; $("#tnote").focus(); }
+    });
+  $("#ok").addEventListener("click", e => send("approve", "", e.currentTarget));
+  $("#tw").addEventListener("click", () => { $("#tweak").hidden = false; $("#tnote").focus(); });
+  $("#send").addEventListener("click", e => send("tweak", $("#tnote").value, e.currentTarget));
+})();
+</script>
+</body>
+</html>
