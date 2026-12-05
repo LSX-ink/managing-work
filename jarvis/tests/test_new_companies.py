@@ -271,3 +271,78 @@ def test_same_name_needs_only_generic_extra_words():
     from hq import new_companies as nc
     assert nc.same_name("Precise Electrical", "Precise Electrical Solutions Ltd")
     assert not nc.same_name("Cleaning Solutions UK", "Cleaning Solutions North West Ltd")
+
+
+def test_companies_with_nothing_found_are_looked_up_again_at_3_and_6_weeks(tmp_path, monkeypatch):
+    import kinetic_store as st
+    from datetime import date
+    from hq import new_companies as nc
+    ctx = _ctx(tmp_path)
+    page = FIXTURE.read_text(encoding="utf-8")
+    listed = {"now": True}
+    on_google = set()
+    looked = []
+
+    async def fake_fetch(http, codes, today, page_no=1):
+        return nc.parse_results(page) if listed["now"] else []
+
+    async def fake_contact(ctx_, c, kind):
+        looked.append(c["number"])
+        if c["number"] in on_google:
+            return {"name": "Brightwire Electrical", "kind": kind, "town": "Solihull", "country": "GB",
+                    "email": "info@brightwire.co.uk", "google": "g-1", "source": nc.SOURCE,
+                    "company_number": c["number"]}
+        return None
+    monkeypatch.setattr(nc, "fetch", fake_fetch)
+    monkeypatch.setattr(nc, "contact_of", fake_contact)
+    monkeypatch.setattr(nc, "PAUSE", 0)
+    day0 = date(2026, 12, 7)
+    assert asyncio.run(nc.run(ctx, day0)) == (3, 0)
+    waiting = ctx.brain.get("new_companies.recheck")
+    assert {r["number"] for r in waiting} == {"16102345", "16103456", "SC812345"}
+    assert all(r["due"] == "2026-12-28" and r["tries"] == 0 and r["kind"] for r in waiting)
+
+    listed["now"] = False
+    looked.clear()
+    assert asyncio.run(nc.run(ctx, date(2026, 12, 27))) == (0, 0)  # not due yet
+    assert looked == []
+
+    on_google.add("16102345")  # three weeks on, one has a Google listing
+    assert asyncio.run(nc.run(ctx, date(2026, 12, 28))) == (0, 1)
+    assert sorted(looked) == ["16102345", "16103456", "SC812345"]
+    assert [r["name"] for r in st.rows_of(ctx.settings, st.PROSPECTS)] == ["Brightwire Electrical"]
+    waiting = ctx.brain.get("new_companies.recheck")
+    assert {r["number"] for r in waiting} == {"16103456", "SC812345"}
+    assert all(r["due"] == "2027-01-18" and r["tries"] == 1 for r in waiting)
+
+    looked.clear()
+    assert asyncio.run(nc.run(ctx, date(2027, 1, 18))) == (0, 0)  # six weeks: last look, then dropped
+    assert sorted(looked) == ["16103456", "SC812345"]
+    assert ctx.brain.get("new_companies.recheck") == []
+
+
+def test_rechecks_take_at_most_half_the_day_when_new_companies_are_waiting(tmp_path, monkeypatch):
+    from datetime import date
+    from hq import new_companies as nc
+    ctx = _ctx(tmp_path)
+    ctx.brain.set("settings.new_companies_per_day", 4)
+    ctx.brain.set("new_companies.recheck", [
+        {"number": f"1600000{i}", "name": f"OLD FIRM {i} LTD", "address": "", "kind": "builder", "tries": 0,
+         "due": "2026-12-01"} for i in range(5)])
+    page = FIXTURE.read_text(encoding="utf-8")
+    looked = []
+
+    async def fake_fetch(http, codes, today, page_no=1):
+        return nc.parse_results(page)
+
+    async def fake_contact(ctx_, c, kind):
+        looked.append(c["number"])
+        return None
+    monkeypatch.setattr(nc, "fetch", fake_fetch)
+    monkeypatch.setattr(nc, "contact_of", fake_contact)
+    monkeypatch.setattr(nc, "PAUSE", 0)
+    asyncio.run(nc.run(ctx, date(2026, 12, 7)))
+    assert len(looked) == 4
+    assert sum(n.startswith("1600000") for n in looked) == 2  # half re-checks, half new companies
+    waiting = ctx.brain.get("new_companies.recheck")
+    assert sum(r["tries"] == 0 and r["number"].startswith("1600000") for r in waiting) == 3  # still due, kept
