@@ -342,6 +342,7 @@ async def scout(ctx: Ctx) -> str:
     # owner, 3 Nov 2026: "focus on other countries, not just UK": three world runs to every UK one
     city = UK_CITIES[(turn // 4) % len(UK_CITIES)] if turn % 4 == 0 else WORLD_CITIES[(turn - turn // 4 - 1) % len(WORLD_CITIES)]
     trade = _trade(b)
+    new_note = await new_companies_once(ctx)
     b.set("scout.turn", turn + 1)
     b.set("scout.trade_turn", b.get("scout.trade_turn", 0) + 1)
     before = {r.get("id") for r in st.rows_of(s, st.PROSPECTS)}
@@ -352,7 +353,30 @@ async def scout(ctx: Ctx) -> str:
     b.log("scout", f"found {new} new {trade} leads in {city} ({no_site} with no website)", "win" if new else "info",
           {"city": city, "new": new})
     b.set("leads.total", len(rows))
-    return f"{new} new leads in {city}"
+    return f"{new} new leads in {city}" + (f"; {new_note}" if new_note else "")
+
+
+async def new_companies_once(ctx: Ctx) -> str:
+    """Once each weekday morning (Hawk's first run that day, before noon): businesses Companies House registered in
+    the last two weeks in our trades, with their contact details, go on the prospect list (hq/new_companies). A run
+    Companies House or Google couldn't answer is tried again at Hawk's next run, up to three times a morning."""
+    from hq import new_companies, outbox
+    b = ctx.brain
+    now = outbox.uk_now()
+    day = now.date().isoformat()
+    if outbox.weekend(now) or now.hour >= 12 or not b.get("settings.new_companies", True) or \
+            b.get(f"scout.new_companies.{day}") or (b.get(f"scout.new_companies.tries.{day}") or 0) >= 3:
+        return ""
+    b.set(f"scout.new_companies.tries.{day}", (b.get(f"scout.new_companies.tries.{day}") or 0) + 1)
+    try:
+        found, stored = await new_companies.run(ctx, now.date())
+    except Exception as e:
+        b.log("scout", f"couldn't check Companies House for new companies: {e}"[:300], "warn")
+        return ""
+    b.set(f"scout.new_companies.{day}", {"found": found, "stored": stored})
+    text = f"found {found} new companies, {stored} with contact details"
+    b.log("scout", text, "win" if stored else "info", {"new_companies": found, "with_contact": stored})
+    return text
 
 
 async def closer(ctx: Ctx) -> str:
@@ -469,7 +493,9 @@ async def dm_list(ctx: Ctx, n: int) -> int:
         if p["id"] in unchecked:  # 30 Oct 2026: Instagram showed a log-in page instead of the profile
             where += " (taken from their website; Instagram wouldn't let me check it, so open it before sending)"
         lines += [f"## {i}. {p['name']} ({p.get('town', '')})", f"Instagram: {where}",
-                  f"{p.get('rating')}★ from {p.get('reviews')} Google reviews · "
+                  (f"new company, registered {p.get('incorporated')} · " if outbox.new_company(p) and
+                   int(p.get("reviews") or 0) < outbox.MIN_REVIEWS else
+                   f"{p.get('rating')}★ from {p.get('reviews')} Google reviews · ")
                   + (f"website: {p['website']}" if p.get("website") else "no website"),
                   f"Mock-up: {link}",
                   f"Video to attach (open on your phone, save, then add it to the DM): {link}preview.mp4"
