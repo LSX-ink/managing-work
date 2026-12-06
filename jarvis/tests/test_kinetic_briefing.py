@@ -42,6 +42,7 @@ def wrangler(monkeypatch):
     monkeypatch.setattr(ksite.subprocess, "run", fake_run(ANSWERS))
     monkeypatch.setattr(ksite.shutil, "which", lambda name: "npx")
     monkeypatch.setattr(st, "today", lambda: TODAY)
+    monkeypatch.setattr(ksite, "RETRY_WAIT", 0)
 
 
 @pytest.fixture

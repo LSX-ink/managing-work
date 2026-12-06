@@ -51,6 +51,7 @@ def wrangler(monkeypatch):
     calls.clear()
     monkeypatch.setattr(ksite.subprocess, "run", fake_run(ANSWERS))
     monkeypatch.setattr(ksite.shutil, "which", lambda name: "npx")
+    monkeypatch.setattr(ksite, "RETRY_WAIT", 0)
 
 
 @pytest.fixture
@@ -65,7 +66,7 @@ def site(s, **args):
 def test_queries_go_through_wrangler_read_only():
     rows = ksite.wrangler("SELECT COUNT(*) AS total FROM briefs")
     cmd, kw = calls[0]
-    assert cmd[:8] == ["npx", "--yes", "wrangler", "d1", "execute", "kinetic-db", "--remote", "--json"]
+    assert cmd[:8] == ["npx", "--yes", ksite.WRANGLER, "d1", "execute", "kinetic-db", "--remote", "--json"]
     assert cmd[8] == "--command" and kw["timeout"] == ksite.TIMEOUT and rows == [{"total": 2, "today": 1, "week": 2}]
     for bad in ("DELETE FROM signups", "SELECT * FROM signups; DROP TABLE signups", "SELECT \"x\" FROM briefs",
                 "SELECT name FROM briefs WHERE name = 'a'", "SELECT 1 FROM x %PATH%", "SELECT 1\nFROM x",
@@ -206,3 +207,41 @@ def test_ad_plan_uses_saved_videos_and_translates(s, monkeypatch):
 def test_kinetic_site_is_registered():
     assert ksite in tools.ABILITIES and ksite.NAMES == {t["name"] for t in ksite.tool_definitions()}
     assert "Klarna" in ksite.tool_definitions()[0]["description"]
+
+
+def test_wrangler_tries_once_more_and_says_why_without_echoing_output(monkeypatch):
+    tries = []
+    good = fake_run({"": [{"n": 1}]})
+
+    def flaky(cmd, **kw):
+        tries.append(cmd)
+        if len(tries) == 1:
+            return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="npm ERR! EBUSY: resource busy, token=abc123")
+        return good(cmd, **kw)
+    monkeypatch.setattr(ksite.subprocess, "run", flaky)
+    assert ksite.wrangler("SELECT 1 AS n FROM briefs") == [{"n": 1}]
+    assert len(tries) == 2 and tries[0][2] == ksite.WRANGLER
+
+    monkeypatch.setattr(ksite.subprocess, "run",
+                        fake_run({"": ""}, 1, "npm ERR! EBUSY: resource busy, token=abc123"))
+    with pytest.raises(ValueError, match=r"wrangler exit 1, EBUSY") as e:
+        ksite.wrangler("SELECT 1 FROM briefs")
+    assert "abc123" not in str(e.value)
+
+
+def test_wrangler_reads_one_at_a_time(monkeypatch):
+    import threading
+    import time as _time
+    busy, most = [0], [0]
+
+    def run(cmd, **kw):
+        busy[0] += 1
+        most[0] = max(most[0], busy[0])
+        _time.sleep(0.05)
+        busy[0] -= 1
+        return subprocess.CompletedProcess(cmd, 0, stdout='[{"results": []}]', stderr="")
+    monkeypatch.setattr(ksite.subprocess, "run", run)
+    threads = [threading.Thread(target=ksite.wrangler, args=("SELECT 1 FROM briefs",)) for _ in range(3)]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    assert most[0] == 1

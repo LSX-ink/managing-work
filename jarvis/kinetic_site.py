@@ -25,6 +25,8 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
+import time
 from datetime import datetime, timedelta
 
 import alfred_mail
@@ -40,6 +42,8 @@ NAMES = {"kinetic_site"}
 ACTIONS = ["summary", "signups", "briefs", "series", "reply_to_brief", "ad_plan"]
 DB = "kinetic-db"
 TIMEOUT = 90  # the first run downloads wrangler
+WRANGLER = "wrangler@4.156.2"  # pinned, as the site deploy is (hq/outbox.py): npx doesn't ask the registry each call
+_ONE_AT_A_TIME = threading.Lock()  # HQ's agents read at the same minute; parallel npx runs collide on npx's cache
 MAX_BRIEFS = 10
 SERIES = [(2, "A quick look at what we build"), (5, "How it works, and what it costs"),
           (9, "Want a free mock-up of your home page?"), (14, "Looking after your site after launch")]  # functions/_lib/drip.js
@@ -58,14 +62,12 @@ def wrangler(sql: str) -> list[dict]:
     if not SAFE_SQL.match(sql) or re.search(r"\b(insert|update|delete|drop|alter|create|replace|attach|pragma)\b", sql, re.I):
         raise ValueError("Only simple read-only questions can go to the website database.")
     npx = shutil.which("npx") or "npx"  # npx.cmd on Windows
-    cmd = [npx, "--yes", "wrangler", "d1", "execute", DB, "--remote", "--json", "--command", sql]
-    try:
-        done = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=TIMEOUT,
-                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0)
-    except FileNotFoundError:
-        raise ValueError("I need Node.js (for npx and wrangler) to read the website's database.") from None
-    except subprocess.TimeoutExpired:
-        raise ValueError("Cloudflare took too long to answer. Try again in a minute.") from None
+    cmd = [npx, "--yes", WRANGLER, "d1", "execute", DB, "--remote", "--json", "--command", sql]
+    with _ONE_AT_A_TIME:
+        done = _run(cmd)
+        if done.returncode != 0 or _rows_json(done.stdout) is None:
+            time.sleep(RETRY_WAIT)  # one more try: a passing network or npx cache hiccup
+            done = _run(cmd)
     out = done.stdout or ""
     data = _json(out)
     if done.returncode != 0 or data is None or isinstance(data, dict):
@@ -77,13 +79,37 @@ def wrangler(sql: str) -> list[dict]:
                              "(migrations-leads.sql and migrations-drip.sql) on kinetic-db.")
         if "couldn't find" in said or "not found" in said:
             raise ValueError(f"Cloudflare couldn't find the {DB} database for the account wrangler is logged in to.")
+        # wrangler's own output can hold tokens, so it's never echoed: only its exit code and a known error name
+        hint = next((h for h in KNOWN_ERRORS if h.lower() in said), "")
         raise ValueError("I couldn't read the website's database with wrangler. Check the internet connection and that "
-                         "\"npx wrangler whoami\" shows your Cloudflare account.")
+                         "\"npx wrangler whoami\" shows your Cloudflare account."
+                         f" (wrangler exit {done.returncode}{', ' + hint if hint else ''})")
     rows = []
     for block in data:
         if isinstance(block, dict) and block.get("success", True):
             rows += [r for r in block.get("results") or [] if isinstance(r, dict)]
     return rows
+
+
+RETRY_WAIT = 5  # seconds before the one retry
+KNOWN_ERRORS = ("EBUSY", "EPERM", "EACCES", "ENOENT", "ENOTEMPTY", "ECONNRESET", "ETIMEDOUT", "ENOTFOUND",
+                "EAI_AGAIN", "fetch failed", "npm ERR", "SyntaxError", "Unexpected token")
+
+
+def _run(cmd: list[str]):
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=TIMEOUT,
+                              stdin=subprocess.DEVNULL,
+                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0)
+    except FileNotFoundError:
+        raise ValueError("I need Node.js (for npx and wrangler) to read the website's database.") from None
+    except subprocess.TimeoutExpired:
+        raise ValueError("Cloudflare took too long to answer. Try again in a minute.") from None
+
+
+def _rows_json(text: str | None):
+    data = _json(text or "")
+    return data if isinstance(data, list) else None
 
 
 def _json(text: str):
