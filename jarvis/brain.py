@@ -3447,6 +3447,10 @@ _DONE_ASK = re.compile(_NAME + r"(?:when (?:did I last|was the last time I|did I
                        r"|how long (?:has it been |is it |ago (?:was it )?)?since I (?:last )?" + _DONE_VERB.replace("verb", "v2") + r" (?P<o2>[a-z0-9' ]+?)"
                        r"|(?:have|did) I " + _DONE_VERB.replace("verb", "v3") + r" (?P<o3>[a-z0-9' ]+?) (?P<today>today|yet|this morning|tonight|this week))" + _END, re.I)
 _DONE_FILLER = {"the", "my", "your", "a", "an", "our", "some"}
+_DONE_COUNT = re.compile(_NAME + r"how many times (?:have I|did I) " + _DONE_VERB + r" (?P<obj>[a-z0-9' ]+?) (?P<span>today|this week|this month|in the last (?:7|seven) days|in the last week)" + _END, re.I)
+_DONE_TODAY = re.compile(_NAME + r"(?:what (?:have I|did I) (?:done|do|get done|logged)(?: so far)? today|what(?:'s| have) I (?:logged|ticked off) today)" + _END, re.I)
+_DONE_FORGET = re.compile(_NAME + r"(?:forget (?:that )?I " + _DONE_VERB + r" (?P<obj>[a-z0-9' ]+?)|I (?:didn'?t|haven'?t) (?:actually |really )?" + _DONE_VERB.replace("verb", "v2") + r" (?P<obj2>[a-z0-9' ]+?)(?: yet| after all)?)" + _END, re.I)
+KEEP_DONE_TIMES = 60
 
 
 def _done_words(obj: str) -> list[str]:
@@ -3481,12 +3485,49 @@ def _done_last_answer(said: str, settings: Settings, now: dt.datetime | None = N
             return None
         done = hs.load(settings, _DONE_FILE, {})
         key = verb + " " + " ".join(words)
-        done.pop(key, None)
-        done[key] = {"verb": verb, "obj": _spot_back(m.group("obj")), "at": now.strftime("%Y-%m-%d %H:%M")}
+        was = done.pop(key, {})
+        stamp = now.strftime("%Y-%m-%d %H:%M")
+        times = ([t for t in was.get("times", [was["at"]] if was.get("at") else []) if t != stamp] + [stamp])[-KEEP_DONE_TIMES:]
+        done[key] = {"verb": verb, "obj": _spot_back(m.group("obj")), "at": stamp, "times": times}
         while len(done) > 100:
             done.pop(next(iter(done)))
         hs.save(settings, _DONE_FILE, done)
         return f"Noted, you {_done_past(verb)} {done[key]['obj']} at {now:%H:%M}."
+    if _DONE_TODAY.match(said):
+        today = now.strftime("%Y-%m-%d")
+        found = sorted((v["at"][11:], v) for v in hs.load(settings, _DONE_FILE, {}).values() if v.get("at", "").startswith(today))
+        if not found:
+            return "Nothing logged yet today. Say something like \"I've just fed the cat\" and I'll keep track."
+        return "Today you " + _said_list([f"{_done_past(v['verb'])} {v['obj']} at {t}" for t, v in found]) + "."
+    if m := _DONE_FORGET.match(said):
+        verb = _DONE_VERBS[(m.group("verb") or m.group("v2")).lower()]
+        words = _done_words(m.group("obj") or m.group("obj2"))
+        done = hs.load(settings, _DONE_FILE, {})
+        key = next((k for k, v in reversed(list(done.items())) if v.get("verb") == verb and words and all(w in _done_words(v["obj"]) for w in words)), None)
+        if key is None:
+            return None if m.group("v2") else "I didn't have a note of that anyway."
+        entry = done[key]
+        times = entry.get("times", [entry["at"]])[:-1]
+        if times:
+            entry.update(at=times[-1], times=times)
+            back = f" You last {_done_past(verb)} {entry['obj']} {_done_when(dt.datetime.strptime(times[-1], '%Y-%m-%d %H:%M'), now)}."
+        else:
+            del done[key]
+            back = ""
+        hs.save(settings, _DONE_FILE, done)
+        return f"Okay, I've taken that off.{back}"
+    if m := _DONE_COUNT.match(said):
+        verb, words = _DONE_VERBS[m.group("verb").lower()], _done_words(m.group("obj"))
+        span = m.group("span").lower()
+        since = (now.date() if span == "today" else now.date() - dt.timedelta(days=now.weekday()) if span == "this week"
+                 else now.date().replace(day=1) if span == "this month" else now.date() - dt.timedelta(days=6))
+        hits = [v for v in hs.load(settings, _DONE_FILE, {}).values() if v.get("verb") == verb and words and all(w in _done_words(v["obj"]) for w in words)]
+        times = sorted({t for v in hits for t in v.get("times", [v["at"]]) if t[:10] >= since.isoformat()})
+        what = f"{_done_past(verb)} {hits[0]['obj'] if hits else _spot_back(m.group('obj'))}"
+        if not times:
+            return f"I haven't got a note of that {span}."
+        n = len(times)
+        return f"{'Once' if n == 1 else 'Twice' if n == 2 else f'{n} times'} {span}. You last {what} {_done_when(dt.datetime.strptime(times[-1], '%Y-%m-%d %H:%M'), now)}."
     m = _DONE_ASK.match(said)
     if not m:
         return None
