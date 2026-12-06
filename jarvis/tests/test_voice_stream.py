@@ -1477,3 +1477,25 @@ def test_when_did_i_last_do_something(tmp_path):
     assert _done_last_answer("when did I last go to the gym", en, fri) is None
     assert instant_answer(tidy_request("Alfred, I've just changed the bed sheets"), en).startswith("Noted, you changed the bed sheets at ")
     assert instant_answer("when did I last change the sheets?", en).startswith("You last changed the bed sheets today at ")
+
+
+def test_done_log_counts_today_list_and_forgetting(tmp_path):
+    import datetime as dt
+    from brain import _done_last_answer
+    en = Settings(speech_lang="en-GB", memory_dir=str(tmp_path))
+    mon = dt.datetime(2026, 11, 30, 8, 0)  # a Monday
+    for hours in (0, 10, 24, 34):
+        _done_last_answer("I've just fed the cat", en, mon + dt.timedelta(hours=hours))
+    tue = mon + dt.timedelta(hours=35)
+    assert _done_last_answer("how many times have I fed the cat this week?", en, tue) == "4 times this week. You last fed the cat today at 18:00, 1 hour ago."
+    assert _done_last_answer("how many times did I feed the cat today", en, tue) == "Twice today. You last fed the cat today at 18:00, 1 hour ago."
+    assert _done_last_answer("how many times have I watered the plants today", en, tue) == "I haven't got a note of that today."
+    _done_last_answer("I just took my tablets", en, tue)
+    assert _done_last_answer("what have I done today?", en, tue) == \
+        "Today you fed the cat at 18:00 and took your tablets at 19:00."
+    assert _done_last_answer("I didn't actually take my tablets", en, tue) == "Okay, I've taken that off."
+    assert _done_last_answer("forget that I fed the cat", en, tue) == "Okay, I've taken that off. You last fed the cat today at 08:00, 11 hours ago."
+    assert _done_last_answer("how many times did I feed the cat today", en, tue).startswith("Once today.")
+    assert _done_last_answer("forget that I watered the plants", en, tue) == "I didn't have a note of that anyway."
+    assert _done_last_answer("I didn't feed the dog", en, tue) is None
+    assert _done_last_answer("what have I done today", en, mon - dt.timedelta(days=1)).startswith("Nothing logged yet today.")
