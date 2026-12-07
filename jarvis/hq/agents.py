@@ -872,7 +872,19 @@ async def client_care(ctx: Ctx) -> str:
             b.log("client_care", note, "win")
     except Exception as exc:
         b.log("client_care", f"couldn't send the monthly reports: {exc!r}"[:300], "warn")
+    if time.time() - float(b.get("referrals.checked") or 0) >= REFERRAL_CHECK_SECONDS:
+        b.set("referrals.checked", time.time())  # owner, 7 Dec 2026: refer a business, a free care-plan month
+        try:
+            from hq import referrals
+            for note in await referrals.check(ctx):
+                if note.startswith("referral noted"):
+                    b.log("client_care", note, "info")
+        except Exception as exc:
+            b.log("client_care", f"couldn't check referrals: {exc!r}"[:300], "warn")
     return f"{len(notes)} change-request alerts" if notes else "no change requests need you"
+
+
+REFERRAL_CHECK_SECONDS = 3 * 3600  # each check is three website-database reads
 
 
 # Owner, 2 Dec 2026: Kinetic's verified Google Business Profile; its review link goes on the website, Bark and here.
@@ -1332,7 +1344,9 @@ def report_email(name: str, site: str, month: str, visits: dict | None, speed: d
         lines += ["", "Changes: none this month. Whatever you'd like changed, send it from your account and we'll send "
                       "you a preview within 2 hours."]
     from hq import outbox
-    lines += ["", outbox.WHAT_WE_DO, "", outbox.SUBSCRIBER_LINE]  # owner, 30 Nov 2026: subscribers can cancel
+    from hq import referrals
+    lines += ["", outbox.WHAT_WE_DO, "", referrals.REPORT_LINE,  # owner, 7 Dec 2026: a free month per referral
+              "", outbox.SUBSCRIBER_LINE]  # owner, 30 Nov 2026: subscribers can cancel
     lines += ["", "Your account: https://kineticwebdesigns.co.uk/account/", "", "Thanks,", "Alfred, Kinetic Web Designs",
               "07769 789011", "https://kineticwebdesigns.co.uk"]
     return f"Your website in {month}: {site or 'monthly report'}", "\n".join(lines)
@@ -1610,6 +1624,12 @@ async def _vet_and_send(ctx: Ctx, p: dict | None, name: str, to: str, subject: s
     return f"sent the {kind} to {name}"
 
 
+async def wren_status(ctx: Ctx) -> str:
+    """Wren, Instagram outreach (owner, 7 Dec 2026): her numbers and the evening count (hq/wren)."""
+    from hq import wren
+    return await wren.run(ctx)
+
+
 def roster() -> list[Agent]:
     return [
         Agent("ceo", "Atlas", "CEO", "👑", "#f5c84c", "Reads the brain each morning and sets the day's 3 priorities.",
@@ -1648,6 +1668,13 @@ def roster() -> list[Agent]:
         Agent("reviews", "Star", "Reviews", "⭐", "#facc15",
               "When a client pays off their work, drafts their thank-you and review request for you to send.",
               every=30, hours=(9, 20), run=reviews),
+        Agent("wren", "Wren", "Instagram Outreach", "🐦", "#e1306c",
+              "Runs our Instagram outreach on @kineticwebdesigns at a human pace (9am-7pm, 3-10 minutes between "
+              "actions, safe daily caps). With her 3 assistants: Robin warms each account up (follow, likes, one real "
+              "comment), Finch writes the short first DM, story replies and comments, and Jay reads replies, sorts "
+              "yes / no, tells you with a ready answer, compares reply rates and stops everything at any Instagram "
+              "warning. The browser work is the wren-instagram scheduled task in Chrome.",
+              every=30, run=wren_status),
         Agent("tidy", "Tidy", "PC Tidy", "🧹", "#94a3b8",
               "Deletes finished TikToks, YouTube Shorts, covers and thumbnails from the PC 24 hours after they're made "
               "(they go to your phone). Never touches your recordings or long YouTube videos.",
