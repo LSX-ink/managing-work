@@ -872,7 +872,19 @@ async def client_care(ctx: Ctx) -> str:
             b.log("client_care", note, "win")
     except Exception as exc:
         b.log("client_care", f"couldn't send the monthly reports: {exc!r}"[:300], "warn")
+    if time.time() - float(b.get("referrals.checked") or 0) >= REFERRAL_CHECK_SECONDS:
+        b.set("referrals.checked", time.time())  # owner, 7 Dec 2026: refer a business, a free care-plan month
+        try:
+            from hq import referrals
+            for note in await referrals.check(ctx):
+                if note.startswith("referral noted"):
+                    b.log("client_care", note, "info")
+        except Exception as exc:
+            b.log("client_care", f"couldn't check referrals: {exc!r}"[:300], "warn")
     return f"{len(notes)} change-request alerts" if notes else "no change requests need you"
+
+
+REFERRAL_CHECK_SECONDS = 3 * 3600  # each check is three website-database reads
 
 
 # Owner, 2 Dec 2026: Kinetic's verified Google Business Profile; its review link goes on the website, Bark and here.
@@ -1332,7 +1344,9 @@ def report_email(name: str, site: str, month: str, visits: dict | None, speed: d
         lines += ["", "Changes: none this month. Whatever you'd like changed, send it from your account and we'll send "
                       "you a preview within 2 hours."]
     from hq import outbox
-    lines += ["", outbox.WHAT_WE_DO, "", outbox.SUBSCRIBER_LINE]  # owner, 30 Nov 2026: subscribers can cancel
+    from hq import referrals
+    lines += ["", outbox.WHAT_WE_DO, "", referrals.REPORT_LINE,  # owner, 7 Dec 2026: a free month per referral
+              "", outbox.SUBSCRIBER_LINE]  # owner, 30 Nov 2026: subscribers can cancel
     lines += ["", "Your account: https://kineticwebdesigns.co.uk/account/", "", "Thanks,", "Alfred, Kinetic Web Designs",
               "07769 789011", "https://kineticwebdesigns.co.uk"]
     return f"Your website in {month}: {site or 'monthly report'}", "\n".join(lines)
