@@ -951,3 +951,63 @@ def test_certificate_check(monkeypatch):
     from hq import agents
     assert agents.cert_days_left("no-such-host.invalid") is None
     assert "certificate" in agents.health_note("website_certificate", False, type("B", (), {"get": lambda s, k: 5})())
+
+
+# ---- 7 Dec 2026: batch 4 ------------------------------------------------------------------------------------
+
+def test_no_emails_on_christmas_boxing_day_and_new_year():
+    from datetime import datetime
+    from hq import outbox
+    assert not outbox.in_hours(datetime(2026, 12, 25, 10, 0)) and not outbox.in_hours(datetime(2026, 12, 26, 10, 0))
+    assert not outbox.in_hours(datetime(2027, 1, 1, 10, 0))
+    assert outbox.in_hours(datetime(2026, 12, 24, 10, 0)) and outbox.in_hours(datetime(2027, 1, 2, 10, 0))
+
+
+def test_rating_in_email_must_match_google():
+    from hq import outbox
+    p = {"name": "Joe's", "rating": 4.8}
+    assert outbox.rating_problem("A free website idea for Joe's (4.8★ on Google)", "", p) == ""
+    assert "4.6★" in outbox.rating_problem("Hi", "4.6★ from 300 Google reviews", p)
+    assert outbox.rating_problem("Hi", "5★", {"name": "x"}) == ""
+
+
+def test_hawk_skips_cities_that_found_nothing_twice(tmp_path, monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+    import kinetic_find as kf
+    import kinetic_store as st
+    from hq import agents
+    b = Brain(tmp_path / "brain.db")
+    b.set("settings.trade_mix", False)
+    b.set("settings.trade", "barbers")
+    city0 = agents.UK_CITIES[0]
+    b.set(f"scout.empty.{city0.lower()}.barbers", 2)
+    seen = []
+
+    async def find(s, args, http):
+        seen.append(args["town"])
+    monkeypatch.setattr(kf, "find", find)
+    monkeypatch.setattr(st, "rows_of", lambda s, name: [])
+    asyncio.run(agents._hunt(agents.Ctx(SimpleNamespace(), b, None)))
+    assert seen and seen[0] != city0
+    assert b.get(f"scout.empty.{seen[0].lower()}.barbers") == 1  # nothing new there either: one strike
+
+
+def test_sentinel_instagram_token(monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+    import instagram_dms as ig
+    from hq import agents
+    monkeypatch.setattr(ig, "current_token", lambda s: "t")
+
+    class Http:
+        def __init__(self, code, body):
+            self.code, self.body = code, body
+
+        async def get(self, url, **kw):
+            return SimpleNamespace(status_code=self.code, json=lambda: self.body)
+    s = SimpleNamespace()
+    assert asyncio.run(agents.instagram_token_ok(s, Http(200, {"id": "1"}))) is True
+    assert asyncio.run(agents.instagram_token_ok(s, Http(400, {"error": {"code": 190}}))) is False
+    assert asyncio.run(agents.instagram_token_ok(s, Http(500, {}))) is None
+    assert "expired" in agents.health_note("instagram_token", False, None)
