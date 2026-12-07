@@ -1,0 +1,1 @@
+From github.com/thecraighewitt/skills (MIT, commit fdbf39b), written guides only (no scripts, evals or assets): nine youtube/ skills (retention editing, hooks, titles, thumbnails, script structure, descriptions, video analysis, end screens, channel context) and ceo/content-repurpose.

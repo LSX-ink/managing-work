@@ -1,0 +1,1 @@
+From github.com/nopefallacy/vertical-video-editing-skills (MIT, commit 8de3a87), written guides only (no scripts, evals or assets): the video-editing skill for 9:16 shorts on HyperFrames, with its style packs (styles/*/FRAME.md). scripts/verify-render.mjs is not copied; check renders with ffprobe instead.
