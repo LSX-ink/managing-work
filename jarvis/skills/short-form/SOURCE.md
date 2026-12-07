@@ -1,0 +1,1 @@
+From github.com/vyralcontent/content-skills (MIT, commit 349e495), written guides only (no scripts, evals or assets): all seven short-form skills (hooks, TikTok, YouTube Shorts, Reels, ideas and repurposing, captions and CTAs).

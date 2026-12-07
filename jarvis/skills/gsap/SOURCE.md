@@ -1,0 +1,1 @@
+From github.com/greensock/gsap-skills (MIT, commit aed9cfd), the official GSAP skills, written guides only (no scripts, evals or assets). gsap-scrolltrigger is filed as gsap-scrolltrigger-official so it does not clash with web3d's gsap-scrolltrigger.

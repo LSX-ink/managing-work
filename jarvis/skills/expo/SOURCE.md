@@ -1,0 +1,1 @@
+From github.com/expo/skills (MIT, commit 1223b9b), written guides only (no scripts, evals or assets): eight of the plugins/expo skills for building apps. The store-submission, hosting and other EAS skills that handle accounts and secrets are left out.

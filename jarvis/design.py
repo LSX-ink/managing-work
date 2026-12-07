@@ -37,6 +37,17 @@ written guides only): threejs-webgl, lightweight-3d-effects, web3d-integration-p
 spline-interactive, blender-web-pipeline, modern-web-design, scroll-reveal-libraries, lottie-animations, animejs and
 react-three-fiber.
 
+Video and content: skills/short-form holds Vyral's content-skills (MIT): hooks, TikTok, YouTube Shorts, Reels,
+ideas and repurposing, captions and CTAs. skills/youtube holds Craig Hewitt's YouTube skills (MIT): retention editing,
+hooks, titles, thumbnails, scripts, descriptions, video analysis and content-repurpose. skills/vertical-video holds a
+9:16 shorts editing standard on HyperFrames (MIT, nopefallacy), skills/video-toolkit holds Digital Samba's ffmpeg,
+video-design and remotion guides (MIT) and skills/copilot holds caption-qa and image-manipulation-image-magick (MIT,
+github/awesome-copilot). Apps: skills/expo holds eight of Expo's official skills (MIT), skills/web-apps a PWA guide
+(MIT) and skills/ecc react-patterns, react-performance, typescript-patterns, article-writing, brand-voice and
+short-video-distribution (MIT, everything-claude-code). skills/humanizer holds blader's humanizer (MIT) for writing.
+Animation: skills/gsap holds GreenSock's official GSAP skills (MIT) and skills/lottiefiles
+LottieFiles' motion-design (MIT). All of these are written guides only.
+
 Any other folder dropped into skills/ with */SKILL.md guides is picked up too, named after its folder. skillscan checks
 every library first: blocked ones are refused, and a new or changed one is scanned the first time guides are listed
 or read.
@@ -57,7 +68,11 @@ GUIDE_LIBRARIES = {"emil-kowalski": "Emil Kowalski", "taste": "Taste Skill", "an
                    "business": "Business", "marketing": "Marketing Skills", "impeccable": "Impeccable",
                    "vercel": "Vercel", "superpowers": "Superpowers", "threejs": "Three.js",
                    "web3d": "3D and motion for the web", "ui-skills": "UI Skills",
-                   "web-engineering": "Web engineering", "web-3d": "3D web"}  # labels
+                   "web-engineering": "Web engineering", "web-3d": "3D web",
+                   "short-form": "Short-form video", "youtube": "YouTube", "vertical-video": "Vertical video editing",
+                   "video-toolkit": "Video toolkit", "copilot": "Captions and images", "expo": "Expo apps",
+                   "web-apps": "Web apps", "ecc": "React, writing and publishing", "humanizer": "Humanizer",
+                   "gsap": "GSAP (official)", "lottiefiles": "LottieFiles motion design"}  # labels
 # The owner (27 Oct 2026): "when making websites always use all the skills so you get the best version". Every
 # website and mock-up build reads the website kit: these guides, in this order, all applied.
 WEBSITE_KIT = ["client-websites", "frontend-design", "taste-skill", "impeccable", "emil-design-eng", "baseline-ui",
@@ -119,9 +134,17 @@ def run(cmd: list[str]) -> str:
 
 
 def summary(path: Path) -> str:
-    for line in path.read_text(encoding="utf-8").splitlines()[:10]:
+    lines = path.read_text(encoding="utf-8").splitlines()[:20]
+    for i, line in enumerate(lines):
         if line.startswith("description:"):
-            text = line.split(":", 1)[1].strip().strip('"')
+            text = line.split(":", 1)[1].strip().strip('"\'')
+            if text in ("", "|", ">", "|-", ">-"):  # a YAML block: the text is on the indented lines below
+                block = []
+                for more in lines[i + 1:]:
+                    if more and not more.startswith((" ", "\t")):
+                        break
+                    block.append(more.strip())
+                text = " ".join(w for w in block if w)
             return text[:160] + ("..." if len(text) > 160 else "")
     return ""
 

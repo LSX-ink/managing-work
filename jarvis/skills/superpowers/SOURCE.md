@@ -1,1 +1,1 @@
-From github.com/obra/superpowers (MIT, commit 2ce8aa1), written guides only: systematic-debugging, verification-before-completion, test-driven-development, writing-plans, receiving-code-review.
+From github.com/obra/superpowers (MIT, commit 22f0b46), written guides only: systematic-debugging, verification-before-completion, test-driven-development, writing-plans, receiving-code-review, requesting-code-review.

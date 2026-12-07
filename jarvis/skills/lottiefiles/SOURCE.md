@@ -1,0 +1,1 @@
+From github.com/lottiefiles/motion-design-skill (MIT, commit d77a9fc), written guides only (no scripts, evals or assets). The section and reference file that hand off to LottieFiles' hosted Creator MCP (an install and sign-in) are left out.
