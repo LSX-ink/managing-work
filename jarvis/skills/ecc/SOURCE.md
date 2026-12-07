@@ -1,0 +1,1 @@
+From github.com/affaan-m/everything-claude-code (MIT, commit 4adeee6), written guides only (no scripts, evals or assets): react-patterns, react-performance, typescript-patterns, article-writing, brand-voice and short-video-distribution.
