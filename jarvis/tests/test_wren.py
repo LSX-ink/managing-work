@@ -84,3 +84,52 @@ def test_start_now_is_today_only():
     b = FakeBrain({"wren.start_now.2026-12-07": True})
     assert wren.gate(d, b, at(2))["ok"] and not wren.gate(d, b, at(2, day=8))["ok"]
     assert not wren.gate(d, b, at(19))["ok"]
+
+
+def test_outbound_checks():
+    a = {"name": "Acme Plumbing"}
+    short, story, full = wren.finch_texts("Acme Plumbing", "your website takes a while to load on a phone")
+    assert wren.problems("dm", short, a=a) == [] and wren.problems("story_reply", story) == []
+    assert wren.problems("full_offer", full) == []
+    assert "has a link" in wren.problems("dm", short.replace("Quick one", "See www.x.com"), a=a)
+    assert "mentions a price" in wren.problems("dm", short.replace("Quick one", "From £20"), a=a)
+    assert "comment is a pitch" in wren.problems("comment", "Great job, we could build you a website")
+    assert wren.problems("comment", "That copper pipework is beautifully neat") == []
+    assert any("words" in p for p in wren.problems("comment", " ".join(["word"] * 16)))
+    assert "banned phrase: just checking in" in wren.problems("dm", "Hi Acme Plumbing, just checking in? Kinetic Web Designs")
+
+
+def test_comment_never_reused():
+    d = mk()
+    wren.record(d, "robin", "comment", "acc0", "Lovely clean finish on that bathroom", at(10))
+    assert "near-duplicate of one already sent" in wren.problems("comment", "Lovely clean finish on this bathroom!", d)
+
+
+def test_half_caps_kill_and_failed_action():
+    d = mk()
+    b = FakeBrain({"wren.half_until": "2026-12-09"})
+    assert wren.gate(d, b, at(10))["left"] == {"follow": 10, "like": 20, "comment": 7, "dm": 10}
+    assert wren.gate(d, b, at(10, day=10))["left"]["follow"] == 20
+    assert not wren.gate(d, FakeBrain({"wren.kill": True}), at(10))["ok"]
+    g = wren.gate(d, FakeBrain({"wren.off.comment.2026-12-07": "no tick"}), at(10))
+    assert g["left"]["comment"] == 0 and wren.next_actions(d, FakeBrain({"wren.off.comment.2026-12-07": 1}), at(10)) == []
+
+
+def test_two_follow_ups_then_closed():
+    d = mk(1)
+    d["accounts"][0].update(stage="dm_sent", dm_at="2026-12-01T10:00:00+00:00")
+    assert wren.next_actions(d, None, at(10, day=5))[0]["number"] == 1
+    wren.record(d, "finch", "dm", "acc0", "x", at(10, day=5))
+    assert wren.next_actions(d, None, at(10, day=6)) == []          # 3 days apart
+    wren.record(d, "finch", "dm", "acc0", "y", at(10, day=12))
+    assert wren.next_actions(d, None, at(10, day=19)) == []          # two is the most
+    assert wren.close_stale(d, at(10, day=19)) == 1 and d["accounts"][0]["stage"] == "closed_no_reply"
+
+
+def test_any_reply_stops_and_no_goes_on_shared_list():
+    d, b = mk(1), FakeBrain()
+    wren.record_reply(d, "acc0", "no", "no thanks", b, at(10))
+    assert d["accounts"][0]["stage"] == "replied" and b["dnc.biz 0"]
+    d2, b2 = mk(1), FakeBrain()
+    wren.record_reply(d2, "acc0", "yes", "yes please", b2, at(10))
+    assert b2["preview.request.acc0"]["name"] == "Biz 0"
