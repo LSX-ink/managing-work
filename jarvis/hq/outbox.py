@@ -66,8 +66,15 @@ def uk_now() -> datetime:
     return datetime.now()  # the PC runs on UK time
 
 
+NO_SEND_DAYS = ("12-25", "12-26", "01-01")  # owner, 7 Dec 2026: no emails on Christmas Day, Boxing Day, New Year's Day
+
+
+def holiday(now: datetime) -> bool:
+    return now.strftime("%m-%d") in NO_SEND_DAYS
+
+
 def in_hours(now: datetime) -> bool:
-    return (9, 0) <= (now.hour, now.minute) <= (17, 30)
+    return not holiday(now) and (9, 0) <= (now.hour, now.minute) <= (17, 30)
 
 
 def weekend(now: datetime) -> bool:
@@ -859,6 +866,17 @@ async def refresh_mockup(ctx, row: dict) -> str:
 # within 2 hours. No mock-up, so it has its own must-haves.
 CARE_MUST = [("Alfred", "Alfred's signature"), ("Reply STOP", "the opt-out line"),
              ("within 2 hours", "the 2-hour promise"), ("£25 a month", "the care plan price")]
+
+
+def rating_problem(subject: str, body: str, p: dict | None) -> str:
+    """7 Dec 2026: a star rating in the email must be the business's real Google rating (to one decimal place)."""
+    if not p or p.get("rating") in (None, ""):
+        return ""
+    real = round(float(p["rating"]), 1)
+    for m in re.finditer(r"(\d(?:\.\d)?)\s*★", f"{subject}\n{body}"):
+        if abs(float(m.group(1)) - real) > 0.05:
+            return f"the email says {m.group(1)}★ but their Google rating is {real}★"
+    return ""
 
 
 def name_problem(body: str, name: str) -> str:
