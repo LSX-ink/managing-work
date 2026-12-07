@@ -172,6 +172,19 @@ def cert_days_left(host: str) -> int | None:
         return None
 
 
+async def instagram_token_ok(s, http) -> bool | None:
+    """False only when Instagram says the token is no longer valid (expired or revoked); None when it couldn't tell."""
+    import instagram_dms as ig
+    try:
+        r = await http.get(f"{ig.GRAPH}/me", params={"fields": "id", "access_token": ig.current_token(s)}, timeout=20)
+        if r.status_code == 200:
+            return True
+        err = (r.json() or {}).get("error") or {}
+        return False if err.get("code") == 190 or err.get("type") == "OAuthException" else None
+    except Exception:
+        return None
+
+
 def gmail_ok(s) -> bool:
     import alfred_mail
     try:
@@ -186,6 +199,9 @@ def health_note(k: str, ok: bool, b: Brain) -> str:
         return ("the website's security certificate is renewed" if ok else
                 f"the website's security certificate runs out in {b.get('health.ssl_days_left')} days: browsers will "
                 "warn visitors the site isn't safe unless Cloudflare renews it")
+    if k == "instagram_token":
+        return ("Instagram is connected again" if ok else
+                "Alfred's Instagram token has expired, so Echo can't read or answer DMs: it needs a new token in the .env")
     if k == "gmail_login":
         return ("Alfred's Gmail log-in works again" if ok else
                 "Alfred's Gmail won't log in, so Vera can't send or read replies: the app password may need renewing")
@@ -238,6 +254,14 @@ async def guardian(ctx: Ctx) -> str:
         b.set("health.ssl_checked", time.time())
     if b.get("health.ssl_days_left") is not None:
         checks["website_certificate"] = int(b.get("health.ssl_days_left")) >= 14
+    if s.instagram_token:  # 7 Dec 2026: an expired Instagram token stops Echo's replies without a word
+        if time.time() - float(b.get("health.ig_token_checked") or 0) > 21600:
+            alive = await instagram_token_ok(s, http)
+            if alive is not None:
+                b.set("health.ig_token_alive", alive)
+            b.set("health.ig_token_checked", time.time())
+        if b.get("health.ig_token_alive") is not None:
+            checks["instagram_token"] = bool(b.get("health.ig_token_alive"))
     if s.alfred_email_app_password:  # 4 Dec 2026: a broken Gmail log-in stops Vera silently, so try it every 30 minutes
         if time.time() - float(b.get("health.gmail_checked") or 0) > 1800:
             checks["gmail_login"] = await asyncio.to_thread(gmail_ok, s)
@@ -392,6 +416,11 @@ async def _hunt(ctx: Ctx) -> str:
     # owner, 3 Nov 2026: "focus on other countries, not just UK": three world runs to every UK one
     city = UK_CITIES[(turn // 4) % len(UK_CITIES)] if turn % 4 == 0 else WORLD_CITIES[(turn - turn // 4 - 1) % len(WORLD_CITIES)]
     trade = _trade(b)
+    for _ in range(len(WORLD_CITIES) + len(UK_CITIES)):  # 7 Dec 2026: skip a city and trade that found nothing twice
+        if int(b.get(f"scout.empty.{city.lower()}.{trade}") or 0) < 2:
+            break
+        turn += 1
+        city = UK_CITIES[(turn // 4) % len(UK_CITIES)] if turn % 4 == 0 else WORLD_CITIES[(turn - turn // 4 - 1) % len(WORLD_CITIES)]
     b.set("scout.turn", turn + 1)
     b.set("scout.trade_turn", b.get("scout.trade_turn", 0) + 1)
     before = {r.get("id") for r in st.rows_of(s, st.PROSPECTS)}
@@ -399,6 +428,8 @@ async def _hunt(ctx: Ctx) -> str:
     rows = st.rows_of(s, st.PROSPECTS)
     added = [r for r in rows if r.get("id") not in before]  # the list is full, so old ones make room: count by id
     new, no_site = len(added), sum(1 for r in added if not r.get("website"))
+    key = f"scout.empty.{city.lower()}.{trade}"
+    b.set(key, 0 if new else int(b.get(key) or 0) + 1)
     b.log("scout", f"found {new} new {trade} leads in {city} ({no_site} with no website)", "win" if new else "info",
           {"city": city, "new": new})
     b.set("leads.total", len(rows))
@@ -1534,9 +1565,9 @@ async def _vet_and_send(ctx: Ctx, p: dict | None, name: str, to: str, subject: s
     if cloud_backup.enabled(b) and await cloud_backup.in_reserve(ctx, to):  # only its claim may send it: never twice
         return f"held back {name} (already checked and waiting in the cloud reserve)"
     problems = outbox.rule_check(subject, body, link, first, free, name=name)
-    wrong = outbox.name_problem(body, name)
-    if wrong:
-        problems.append(wrong)
+    for wrong in (outbox.name_problem(body, name), outbox.rating_problem(subject, body, p)):
+        if wrong:
+            problems.append(wrong)
     if problems:
         if p:
             b.set(f"skip.{p['id']}", "failed checks: " + ", ".join(problems))
