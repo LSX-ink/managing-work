@@ -40,7 +40,7 @@ def test_warmup_then_dm_next_day_and_caps():
     for a in ("follow", "like", "like", "comment"):
         wren.record(d, "robin", a, "acc0", "Lovely finish on that bathroom" if a == "comment" else "", at(10))
     assert d["accounts"][0]["stage"] == "dm_due" and wren.counts_today(d, at(10)) == {
-        "follow": 1, "like": 2, "comment": 1, "dm": 0}
+        "follow": 1, "like": 2, "comment": 1, "dm": 0, "nudge": 0}
     assert all(a["do"] != "dm" for a in wren.next_actions(d, None, at(11)))  # not the same day
     nxt = wren.next_actions(d, None, at(10, day=8))
     assert nxt[0]["do"] == "dm" and nxt[0]["ig"] == "acc0"
@@ -108,7 +108,7 @@ def test_comment_never_reused():
 def test_half_caps_kill_and_failed_action():
     d = mk()
     b = FakeBrain({"wren.half_until": "2026-12-09"})
-    assert wren.gate(d, b, at(10))["left"] == {"follow": 10, "like": 20, "comment": 7, "dm": 10}
+    assert wren.gate(d, b, at(10))["left"] == {"follow": 10, "like": 20, "comment": 7, "dm": 10, "nudge": 4}
     assert wren.gate(d, b, at(10, day=10))["left"]["follow"] == 20
     assert not wren.gate(d, FakeBrain({"wren.kill": True}), at(10))["ok"]
     g = wren.gate(d, FakeBrain({"wren.off.comment.2026-12-07": "no tick"}), at(10))
@@ -133,3 +133,29 @@ def test_any_reply_stops_and_no_goes_on_shared_list():
     d2, b2 = mk(1), FakeBrain()
     wren.record_reply(d2, "acc0", "yes", "yes please", b2, at(10))
     assert b2["preview.request.acc0"]["name"] == "Biz 0"
+
+
+def test_check_your_dm_comments():
+    d, b = mk(0), FakeBrain()
+    assert wren.nudges_add(d, ["281 Hair|sent", "Gym|auto", "Akkad|replied", "Roof|cant_receive", "281 Hair|sent"]) == 4
+    b["wren.nudge_clean_from"] = "2026-12-09"
+    acts = wren.next_actions(d, b, at(10, day=9))
+    assert [a["id"] for a in acts] == ["281-hair", "gym"] and [a["style"] for a in acts] == ["A", "B"]
+    good = "That caramel balayage is gorgeous, the blend through the waves is so seamless 🤎 Sent you a quick DM"
+    assert wren.problems("nudge", good, d) == []
+    assert "has a link" in wren.problems("nudge", good + " www.x.com", d)
+    assert "more than 1 emoji" in wren.problems("nudge", good + " ✨", d)
+    assert "comment is a pitch" in wren.problems("nudge", "Lovely work, your website could be better, sent a DM", d)
+    wren.nudge_done(d, "281-hair", "281hair", good, at(10, day=9))
+    assert "near-duplicate of one already sent" in wren.problems("nudge", good.replace("gorgeous", "stunning"), d)
+    assert wren.counts_today(d, at(11, day=9))["nudge"] == 1
+    try:
+        wren.nudge_done(d, "281-hair", "281hair", "Another lovely one, dropped you a DM", at(11, day=9))
+        assert False
+    except ValueError:
+        pass
+    assert wren.caps(b, at(10, day=9))["nudge"] == 8 and wren.caps(b, at(10, day=16))["nudge"] == 20
+    b["wren.half_until"] = "2026-12-16"
+    assert wren.caps(b, at(10, day=16))["nudge"] == 10
+    b["dnc.gym"] = "said no"
+    assert wren.nudge_blocked(d["nudges"][1], d, b)

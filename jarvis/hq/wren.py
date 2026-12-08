@@ -32,6 +32,14 @@ The tracker is ig_tracker.json in the owner's "Instagram DMs" folder. The schedu
     python -m hq.wren plan [uk] [world]          add the next batch from Hawk's leads (default 15 + 10)
     python -m hq.wren forget <ig>                delete what we hold on a business (UK GDPR request)
     python -m hq.wren dry_run on|off · kill on|off · facts
+    python -m hq.wren nudges_add <file>          load the "check your DM" list (one "name|status" a line)
+    python -m hq.wren nudged <id> <ig> <text>    Robin posted the "check your DM" comment on their newest post
+    python -m hq.wren nudge_skip <id> <reason>   don't comment on this one (ad, giveaway, sad news, inactive, no reply...)
+
+"Check your DM" comments (owner, 8 Dec 2026): every page we've DM'd that hasn't replied gets one kind comment on its
+newest post about their work, ending with a light nudge to look at our DM. Owner chose "mix both" styles and "8, then
+20": 8 a day, rising to 20 a day after 7 days in a row with no Instagram warning (a warning resets the clock). These
+have their own counter, so warm-up comments keep their 15.
 """
 
 import difflib
@@ -50,12 +58,20 @@ HOURS = (9, 19)
 GAP_MINUTES = (3, 10)
 CAPS = {"follow": 20, "like": 40, "comment": 15, "dm": 20}
 ASSISTANTS = ("robin", "finch", "jay")
-ACTIONS = {"follow", "like", "comment", "story_view", "dm", "story_reply", "full_offer", "check_inbox", "skip", "note"}
+ACTIONS = {"follow", "like", "comment", "story_view", "dm", "story_reply", "full_offer", "check_inbox", "skip", "note",
+           "nudge", "nudge_skip"}
 COUNTED = {"follow": "follow", "like": "like", "comment": "comment", "dm": "dm", "story_reply": "dm",
-           "full_offer": "dm"}
+           "full_offer": "dm", "nudge": "nudge"}
 NAMES = {"wren": "Wren", "robin": "Robin", "finch": "Finch", "jay": "Jay"}
 MAX_FOLLOW_UPS = 2          # then closed, no reply (LAUNCH 168)
 HALF_CAP_DAYS = 3           # after a warning and the owner's restart: half caps for 3 days (LAUNCH 7)
+NUDGE_CAP, NUDGE_CAP_LATER, NUDGE_CLEAN_DAYS = 8, 20, 7   # owner, 8 Dec 2026: "8, then 20"
+NUDGE_MAX_CHARS = 150
+NUDGE_STYLES = {"A": "praise one specific detail of the work in their newest post, then \"Sent you a quick DM when you "
+                     "get a sec\" (or similar)",
+                "B": "name the person if the post tags or names them (stylist, owner, team), or another specific detail, "
+                     "then \"Dropped you a DM, have a look when you can\" (or similar)"}
+EMOJI = re.compile("[\U0001F300-\U0001FAFF\u2600-\u27BF\U0001F000-\U0001F2FF]")
 DM_MAX, COMMENT_MAX_WORDS = 250, 15
 BANNED = ("just checking in", "just following up", "claude", "alfred", " ai ", "artificial intelligence", "guarantee",
           "limited time", "act now", "click here", "dm me", "100%", "cheapest", "klarna")
@@ -96,7 +112,7 @@ def account(data: dict, ig: str) -> dict | None:
 
 def counts_today(data: dict, now: datetime | None = None) -> dict:
     day = (now or uk_now()).date().isoformat()
-    return {k: int((data.get("counts", {}).get(day) or {}).get(k, 0)) for k in CAPS}
+    return {k: int((data.get("counts", {}).get(day) or {}).get(k, 0)) for k in list(CAPS) + ["nudge"]}
 
 
 def last_action_at(data: dict) -> datetime | None:
@@ -123,10 +139,23 @@ def blocked_contact(a: dict, brain=None) -> str:
 
 def caps(brain=None, now: datetime | None = None) -> dict:
     """Daily caps; half for HALF_CAP_DAYS after a warning (LAUNCH 7)."""
-    day = (now or uk_now()).date().isoformat()
+    now = now or uk_now()
+    day = now.date().isoformat()
+    out = dict(CAPS)
+    out["nudge"] = nudge_cap(brain, now)
     if brain is not None and (brain.get("wren.half_until") or "") >= day:
-        return {k: v // 2 for k, v in CAPS.items()}
-    return dict(CAPS)
+        return {k: v // 2 for k, v in out.items()}
+    return out
+
+
+def nudge_cap(brain=None, now: datetime | None = None) -> int:
+    """8 a day; 20 once NUDGE_CLEAN_DAYS have passed since wren.nudge_clean_from (set when the comments start and
+    again after a warning is cleared; a stop wipes it, so nothing rises while stopped)."""
+    now = now or uk_now()
+    start = brain.get("wren.nudge_clean_from") if brain is not None else None
+    if start and (now.date() - datetime.fromisoformat(str(start)).date()).days >= NUDGE_CLEAN_DAYS:
+        return NUDGE_CAP_LATER
+    return NUDGE_CAP
 
 
 def problems(kind: str, text: str, data: dict | None = None, a: dict | None = None,
@@ -142,6 +171,17 @@ def problems(kind: str, text: str, data: dict | None = None, a: dict | None = No
     for w in BANNED:
         if w in low and not (w == "100%" and kind == "full_offer"):
             out.append(f"banned phrase: {w.strip()}")
+    if kind == "nudge":
+        if len(text) > NUDGE_MAX_CHARS:
+            out.append(f"over {NUDGE_MAX_CHARS} characters")
+        if len(EMOJI.findall(text)) > 1:
+            out.append("more than 1 emoji")
+        if "dm" not in low and "message" not in low:
+            out.append("doesn't mention our DM")
+        if any(w in low for w in ("website", "web design", "our services", "check us out", "free preview")):
+            out.append("comment is a pitch")
+        if text.count("#"):
+            out.append("hashtags in a comment")
     if kind == "comment":
         if len(text.split()) > COMMENT_MAX_WORDS:
             out.append(f"comment over {COMMENT_MAX_WORDS} words")
@@ -158,6 +198,11 @@ def problems(kind: str, text: str, data: dict | None = None, a: dict | None = No
             out.append("no question to close")
         if kind == "dm" and a and a.get("name") and a["name"].lower()[:12] not in text.lower()[:40 + len(a["name"])]:
             out.append("business name isn't up front")
+    if data is not None and kind == "nudge":  # never reused, and different from every warm-up comment too
+        for s in [e["text"] for e in data.get("log", []) if e.get("action") in ("comment", "nudge") and e.get("text")]:
+            if difflib.SequenceMatcher(None, s.lower(), text.lower()).ratio() >= 0.8:
+                out.append("near-duplicate of one already sent")
+                break
     if data is not None and kind in ("comment", "dm", "story_reply"):
         day = (now or uk_now()).date().isoformat()
         same = [e["text"] for e in data.get("log", []) if e.get("action") == kind and e.get("at", "")[:10] == day
@@ -176,9 +221,9 @@ def gate(data: dict, brain=None, now: datetime | None = None) -> dict:
     now = now or uk_now()
     used = counts_today(data, now)
     cap = caps(brain, now)
-    left = {k: max(0, cap[k] - used[k]) for k in CAPS}
+    left = {k: max(0, cap[k] - used[k]) for k in cap}
     day = now.date().isoformat()
-    for k in CAPS:  # an action that silently failed is off for the rest of the day (LAUNCH 11)
+    for k in cap:  # an action that silently failed is off for the rest of the day (LAUNCH 11)
         if brain is not None and brain.get(f"wren.off.{k}.{day}"):
             left[k] = 0
     reason = ""
@@ -236,6 +281,25 @@ def next_actions(data: dict, brain=None, now: datetime | None = None, limit: int
         left["follow"] -= 1
         left["like"] -= 3
         left["comment"] -= 1
+    done = sum(1 for n in data.get("nudges", []) if n.get("done_at"))
+    for n in data.get("nudges", []):
+        if len(out) >= limit or off.get("robin") or left.get("nudge", 0) < 1:
+            break
+        if n.get("done_at") or n.get("skipped") or nudge_blocked(n, data, brain):
+            continue
+        style = "AB"[done % 2]
+        out.append({"who": "robin", "do": "nudge", "id": n["id"], "name": n["name"], "style": style,
+                    "how": NUDGE_STYLES[style],
+                    "steps": ["Messages > Primary: open the chat with this name (check our DM is there and they haven't "
+                              "replied; if they have, nudge_skip it 'replied')",
+                              "tap their name at the top of the chat to open their profile",
+                              "their newest post (skip pinned posts). nudge_skip if it's an ad, a giveaway, sad news, "
+                              "or older than 6 months",
+                              "Finch writes the comment: one true detail from THAT post, warm, under 150 characters, "
+                              "max 1 emoji, no link, no price, no 'website', ends with the DM nudge",
+                              "check nudge, post it, then: nudged <id> <their @handle> <text>"]})
+        left["nudge"] -= 1
+        done += 1
     if g["weekend"]:
         for a in data["accounts"]:
             if len(out) >= limit or left["dm"] < 1:
@@ -283,6 +347,55 @@ def record(data: dict, who: str, action: str, ig: str, text: str = "", now: date
         elif action == "skip":
             a["stage"], a["skip_reason"] = "skipped", text
     return entry
+
+
+def nudge_id(name: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:40] or "x"
+
+
+def nudge_blocked(n: dict, data: dict, brain=None) -> str:
+    """No comment for anyone who replied, said no or is on the shared do-not-contact list."""
+    if n.get("status") != "sent":
+        return n.get("status") or "not sent"
+    ig = (n.get("ig") or "").lower()
+    if ig:
+        a = account(data, ig)
+        if a is not None and (a.get("reply_at") or blocked_contact(a, brain)):
+            return "replied or blocked"
+        if brain is not None and brain.get(f"ig.declined.{ig}"):
+            return "declined"
+    if brain is not None and brain.get(f"dnc.{n['name'].lower()}"):
+        return "on the do-not-contact list"
+    return ""
+
+
+def nudges_add(data: dict, lines: list[str]) -> int:
+    """Load "name|status" lines (status sent, auto (only an auto-reply), replied, liked, cant_receive)."""
+    have = {n["id"] for n in data.setdefault("nudges", [])}
+    added = 0
+    for line in lines:
+        if "|" not in line:
+            continue
+        name, status = (x.strip() for x in line.rsplit("|", 1))
+        nid = nudge_id(name)
+        if nid in have:
+            continue
+        data["nudges"].append({"id": nid, "name": name, "status": "sent" if status in ("sent", "auto") else status,
+                               "auto_reply": status == "auto"})
+        have.add(nid)
+        added += 1
+    return added
+
+
+def nudge_done(data: dict, nid: str, ig: str, text: str, now: datetime | None = None) -> dict:
+    n = next((x for x in data.get("nudges", []) if x["id"] == nid), None)
+    if n is None:
+        raise ValueError(f"{nid} isn't on the check-your-DM list")
+    if n.get("done_at"):
+        raise ValueError(f"{nid} already has a comment ({n['done_at'][:10]})")
+    e = record(data, "robin", "nudge", ig or nid, text, now)
+    n["done_at"], n["ig"], n["text"] = e["at"], ig.lstrip("@"), text
+    return e
 
 
 def record_reply(data: dict, ig: str, kind: str, words: str, brain=None, now: datetime | None = None) -> dict:
@@ -344,7 +457,11 @@ def status_line(data: dict, brain=None, now: datetime | None = None) -> str:
     g = gate(data, brain, now)
     head = "working" if g["ok"] else g["reason"]
     funnel = funnel_counts(data)
-    return (f"{head}. Today: {c['follow']} follows, {c['like']} likes, {c['comment']} comments, {c['dm']} DMs. "
+    nd = data.get("nudges", [])
+    nudge = (f" Check-your-DM comments: {sum(1 for n in nd if n.get('done_at'))} of "
+             f"{sum(1 for n in nd if n.get('status') == 'sent')} done." if nd else "")
+    return (f"{head}. Today: {c['follow']} follows, {c['like']} likes, {c['comment']} comments, {c['dm']} DMs, "
+            f"{c['nudge']} check-your-DM comments.{nudge} "
             f"Funnel: {funnel['listed']} listed, {funnel['warmed']} warmed up, {funnel['dm']} DM'd, "
             f"{funnel['replied']} replied, {funnel['yes']} yes. "
             f"Warm-ups waiting {stages.get('warmup_due', 0)}, DMs due {stages.get('dm_due', 0)}, "
@@ -573,6 +690,7 @@ def main(argv: list[str]) -> int:
     elif cmd == "stop":
         why = " ".join(rest) or "Instagram showed a warning"
         b.set("wren.stopped", f"{why} ({uk_now():%a %d %b %H:%M})")
+        b.set("wren.nudge_clean_from", "")  # a warning resets the 7 clean days before 20 a day
         b.log("wren", f"Jay stopped all Instagram actions: {why}. Nothing more until you clear it.", "warn")
         _push(s, f"Wren stopped all Instagram actions: {why}. Open Instagram on the PC and check. Tell Claude when it's "
                  "clear to start again.", "instagram")
@@ -617,11 +735,47 @@ def main(argv: list[str]) -> int:
         print(json.dumps(FACTS, ensure_ascii=False, indent=1))
     elif cmd == "clear":  # the owner said Instagram is fine again: half caps for 3 days (LAUNCH 7)
         b.set("wren.half_until", (uk_now() + timedelta(days=HALF_CAP_DAYS - 1)).date().isoformat())
+        if any(n.get("status") == "sent" for n in data.get("nudges", [])):
+            b.set("wren.nudge_clean_from", uk_now().date().isoformat())
         b.set("wren.stopped", "")
         b.log("wren", "Wren cleared to work again (owner checked Instagram).", "info")
         print("cleared")
     elif cmd == "status":
         print(status_line(data, b))
+    elif cmd == "nudges_add":
+        lines = Path(rest[0]).read_text(encoding="utf-8").splitlines()
+        added = nudges_add(data, lines)
+        save(data)
+        if not b.get("wren.nudge_clean_from"):
+            b.set("wren.nudge_clean_from", rest[1] if len(rest) > 1 else uk_now().date().isoformat())
+        print(f"added {added}; {sum(1 for n in data['nudges'] if n['status'] == 'sent')} to comment on")
+    elif cmd == "nudged":
+        nid, ig, text = rest[0], rest[1].lstrip("@"), " ".join(rest[2:])
+        bad = problems("nudge", text, data)
+        if bad:
+            print(json.dumps({"refused": bad}))
+            return 1
+        if gate(data, b).get("dry_run"):
+            record(data, "robin", "note", ig, f"DRY RUN, not done: nudge {text}")
+            save(data)
+            print("dry run")
+            return 0
+        e = nudge_done(data, nid, ig, text)
+        save(data)
+        b.set(f"wren.counts.{uk_now().date().isoformat()}", counts_today(data))
+        b.log("wren", f"Robin left a check-your-DM comment for @{ig}: \"{text[:120]}\"", "info",
+              {"assistant": "Robin", "action": "nudge", "ig": ig})
+        print(json.dumps(e, ensure_ascii=False))
+    elif cmd == "nudge_skip":
+        nid, why = rest[0], " ".join(rest[1:]) or "skipped"
+        n = next((x for x in data.get("nudges", []) if x["id"] == nid), None)
+        if n is None:
+            print(f"{nid} isn't on the list")
+            return 1
+        n["skipped"] = why
+        record(data, "robin", "nudge_skip", nid, why)
+        save(data)
+        print("skipped")
     else:
         print(__doc__)
         return 2
