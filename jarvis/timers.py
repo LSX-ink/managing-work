@@ -22,6 +22,12 @@ class Timer:
     label: str
     ends: float
     task: asyncio.Task | None = field(default=None, repr=False)
+    paused: float | None = None  # seconds left while paused ("pause the timer"); None while it runs
+
+
+def left(timer: Timer, now: float | None = None) -> float:
+    """Seconds still to go: frozen while the timer is paused."""
+    return timer.paused if timer.paused is not None else timer.ends - (time.monotonic() if now is None else now)
 
 
 timers: dict[str, Timer] = {}
@@ -69,7 +75,8 @@ def list_timers() -> str:
     if not timers:
         return "No timers are running."
     now = time.monotonic()
-    return "Running timers: " + "; ".join(f"{t.label}: {spoken(t.ends - now)} left" for t in timers.values()) + "."
+    return "Running timers: " + "; ".join(f"{t.label}: {spoken(left(t, now))} left{' (paused)' if t.paused is not None else ''}"
+                                          for t in timers.values()) + "."
 
 
 def cancel_timer(label: str = "") -> str:
@@ -100,12 +107,54 @@ def add_time(settings: Settings, seconds: float, label: str = "") -> str:
     timer = timers.get(key)
     if not timer:
         return f"There's no {label} timer. " + list_timers()
-    left = timer.ends - time.monotonic() + float(seconds)
-    if left <= 0:
+    remaining = left(timer) + float(seconds)
+    if remaining <= 0:
         return cancel_timer(timer.label if timer.label != "timer" else "")
-    set_timer(settings, left, timer.label if timer.label != "timer" else "")
     what = "The timer" if timer.label == "timer" else f"The {timer.label} timer"
-    return f"{what} now has {spoken(left)} left."
+    if timer.paused is not None:
+        timer.paused = min(remaining, MAX_SECONDS)
+        return f"{what} now has {spoken(timer.paused)} left. It's still paused."
+    set_timer(settings, remaining, timer.label if timer.label != "timer" else "")
+    return f"{what} now has {spoken(remaining)} left."
+
+
+def _pick(label: str) -> Timer | str:
+    """The timer a pause/resume means: the named one, or the only one running."""
+    if not timers:
+        return "No timers are running."
+    key = str(label or "").strip().lower().removesuffix(" timer")
+    if not key:
+        if len(timers) > 1:
+            return "More than one timer is running; say which: " + ", ".join(t.label for t in timers.values()) + "."
+        key = next(iter(timers))
+    return timers.get(key) or f"There's no {label} timer. " + list_timers()
+
+
+def pause_timer(label: str = "") -> str:
+    """'Pause the timer': it stops counting down until 'resume the timer'."""
+    timer = _pick(label)
+    if isinstance(timer, str):
+        return timer
+    what = "The timer" if timer.label == "timer" else f"The {timer.label} timer"
+    if timer.paused is not None:
+        return f"{what} is already paused, with {spoken(timer.paused)} left."
+    timer.paused = max(1.0, timer.ends - time.monotonic())
+    if timer.task:
+        timer.task.cancel()
+        timer.task = None
+    return f"{what} is paused with {spoken(timer.paused)} left. Say \"resume the timer\" when you're ready."
+
+
+def resume_timer(settings: Settings, label: str = "") -> str:
+    timer = _pick(label)
+    if isinstance(timer, str):
+        return timer
+    what = "The timer" if timer.label == "timer" else f"The {timer.label} timer"
+    if timer.paused is None:
+        return f"{what} isn't paused. It has {spoken(left(timer))} left."
+    timer.ends, timer.paused = time.monotonic() + timer.paused, None
+    timer.task = asyncio.get_running_loop().create_task(_ring(settings, timer))
+    return f"{what} is running again, with {spoken(left(timer))} left."
 
 
 # ---- break mode --------------------------------------------------------------------
