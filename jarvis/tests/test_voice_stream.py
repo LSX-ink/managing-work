@@ -1499,3 +1499,41 @@ def test_done_log_counts_today_list_and_forgetting(tmp_path):
     assert _done_last_answer("forget that I watered the plants", en, tue) == "I didn't have a note of that anyway."
     assert _done_last_answer("I didn't feed the dog", en, tue) is None
     assert _done_last_answer("what have I done today", en, mon - dt.timedelta(days=1)).startswith("Nothing logged yet today.")
+
+
+def test_pause_and_resume_timers_by_voice():
+    import asyncio
+    import time
+    from brain import instant_answer
+    import timers
+    s = Settings(speech_lang="en-GB")
+
+    async def run():
+        timers.timers.clear()
+        try:
+            assert instant_answer("pause the timer", s) == "No timers are running."
+            instant_answer("set a timer for 10 minutes", s)
+            assert instant_answer("Alfred, pause the timer please", s) == \
+                'The timer is paused with 10 minutes left. Say "resume the timer" when you\'re ready.'
+            timer = timers.timers["timer"]
+            assert timer.task is None and timer.paused is not None
+            timer.ends -= 120  # time passing doesn't count while paused
+            assert instant_answer("how long left on my timer?", s) == "10 minutes left on the timer. It's paused."
+            assert instant_answer("hold the timer", s) == "The timer is already paused, with 10 minutes left."
+            assert instant_answer("add 5 minutes to the timer", s) == "The timer now has 15 minutes left. It's still paused."
+            assert "(paused)" in timers.list_timers()
+            assert instant_answer("start the timer again", s) == "The timer is running again, with 15 minutes left."
+            assert timers.timers["timer"].task is not None and timers.timers["timer"].paused is None
+            assert instant_answer("resume the timer", s) == "The timer isn't paused. It has 15 minutes left."
+            instant_answer("set a pasta timer for 8 minutes", s)
+            assert instant_answer("pause the timer", s).startswith("More than one timer is running; say which")
+            assert instant_answer("pause the pasta timer", s).startswith("The pasta timer is paused with 8 minutes left.")
+            assert instant_answer("pause the eggs timer", s).startswith("There's no eggs timer.")
+            assert instant_answer("carry on with the pasta timer", s) == "The pasta timer is running again, with 8 minutes left."
+            assert instant_answer("pause the music", s) is None
+            assert timers.timers["pasta"].ends > time.monotonic()
+        finally:
+            for t in list(timers.timers.values()):
+                t.task and t.task.cancel()
+            timers.timers.clear()
+    asyncio.run(run())

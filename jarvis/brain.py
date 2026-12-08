@@ -436,6 +436,9 @@ _CHECK_NAMED_TIMER = re.compile(_NAME + r"(?:how long(?: is)? left on (?:the |my
                                 + _LABEL.replace("<label>", "<label2>") + r" timer(?: doing)?)" + _END, re.I)
 _ADD_TIMER = re.compile(_NAME + r"(?P<way>add|put|take|knock) (?:another )?" + _AMOUNT + " " + _UNIT + r" (?:on|onto|to|off|from) (?:the |my )?"
                         + r"(?:" + _LABEL + r" )?timer" + _END, re.I)
+_PAUSE_TIMER = re.compile(_NAME + r"(?:pause|hold|freeze) (?:the |my )?(?:" + _LABEL + r" )?timer" + _END, re.I)
+_RESUME_TIMER = re.compile(_NAME + r"(?:(?:resume|unpause|un-pause|continue|carry on with) (?:the |my )?(?:" + _LABEL + r" )?timer"
+                           r"|(?:start|put) (?:the |my )?(?:" + _LABEL.replace("<label>", "<label2>") + r" )?timer (?:going )?(?:again|back on))" + _END, re.I)
 _TIMER_COUNT = re.compile(_NAME + r"(?:how many timers (?:do I have|are (?:there )?(?:running|on|set|going))(?: running)?|what timers (?:do I have|are (?:running|on|set))(?: running)?)" + _END, re.I)
 
 
@@ -2856,11 +2859,16 @@ def _timer_answer(said: str, settings: Settings) -> str | None:
     if _CHECK_TIMER.match(said):
         running = list(timers.timers.values())
         if len(running) == 1:
-            left = timers.spoken(running[0].ends - time.monotonic())
-            return f"{left} left on the {'' if running[0].label == 'timer' else running[0].label + ' '}timer."
+            left = timers.spoken(timers.left(running[0]))
+            return (f"{left} left on the {'' if running[0].label == 'timer' else running[0].label + ' '}timer."
+                    + (" It's paused." if running[0].paused is not None else ""))
         return timers.list_timers()
     if _CANCEL_TIMER.match(said):
         return timers.cancel_timer()
+    if (m := _PAUSE_TIMER.match(said)) and (m.group("label") or "").lower() not in _NOT_LABELS:
+        return timers.pause_timer(m.group("label") or "")
+    if (m := _RESUME_TIMER.match(said)) and (label := m.group("label") or m.group("label2") or "").lower() not in _NOT_LABELS:
+        return timers.resume_timer(settings, label)
     if m := _TIMER_COUNT.match(said):
         n = len(timers.timers)
         return "No timers are running." if not n else f"1 timer is running. {timers.list_timers()}" if n == 1 \
@@ -2873,7 +2881,7 @@ def _timer_answer(said: str, settings: Settings) -> str | None:
         return timers.cancel_timer(m.group("label"))
     if (m := _CHECK_NAMED_TIMER.match(said)) and (label := (m.group("label") or m.group("label2")).lower()) not in _NOT_LABELS:
         timer = timers.timers.get(label)
-        return (f"{timers.spoken(timer.ends - time.monotonic())} left on the {timer.label} timer." if timer
+        return (f"{timers.spoken(timers.left(timer))} left on the {timer.label} timer." if timer
                 else f"There's no {label} timer. {timers.list_timers()}")
     if (m := _SET_NAMED_TIMER.match(said)) and (label := (m.group("label") or m.group("label2"))).lower() not in _NOT_LABELS:
         n, unit = (m.group(2), m.group(3)) if m.group("label") else (m.group("n2"), m.group("u2"))
