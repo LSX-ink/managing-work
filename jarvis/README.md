@@ -385,6 +385,7 @@ Each page below lists what to say to Alfred:
 - [Live info](docs/live-info.md)
 - [PC control](docs/pc-control.md)
 - [Learning and goals](docs/learning-and-goals.md)
+- [Communication skills (about 1,000)](docs/communication.md)
 
 ## Things to try
 

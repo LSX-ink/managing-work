@@ -436,6 +436,9 @@ _CHECK_NAMED_TIMER = re.compile(_NAME + r"(?:how long(?: is)? left on (?:the |my
                                 + _LABEL.replace("<label>", "<label2>") + r" timer(?: doing)?)" + _END, re.I)
 _ADD_TIMER = re.compile(_NAME + r"(?P<way>add|put|take|knock) (?:another )?" + _AMOUNT + " " + _UNIT + r" (?:on|onto|to|off|from) (?:the |my )?"
                         + r"(?:" + _LABEL + r" )?timer" + _END, re.I)
+_PAUSE_TIMER = re.compile(_NAME + r"(?:pause|hold|freeze) (?:the |my )?(?:" + _LABEL + r" )?timer" + _END, re.I)
+_RESUME_TIMER = re.compile(_NAME + r"(?:(?:resume|unpause|un-pause|continue|carry on with) (?:the |my )?(?:" + _LABEL + r" )?timer"
+                           r"|(?:start|put) (?:the |my )?(?:" + _LABEL.replace("<label>", "<label2>") + r" )?timer (?:going )?(?:again|back on))" + _END, re.I)
 _TIMER_COUNT = re.compile(_NAME + r"(?:how many timers (?:do I have|are (?:there )?(?:running|on|set|going))(?: running)?|what timers (?:do I have|are (?:running|on|set))(?: running)?)" + _END, re.I)
 
 
@@ -2856,11 +2859,16 @@ def _timer_answer(said: str, settings: Settings) -> str | None:
     if _CHECK_TIMER.match(said):
         running = list(timers.timers.values())
         if len(running) == 1:
-            left = timers.spoken(running[0].ends - time.monotonic())
-            return f"{left} left on the {'' if running[0].label == 'timer' else running[0].label + ' '}timer."
+            left = timers.spoken(timers.left(running[0]))
+            return (f"{left} left on the {'' if running[0].label == 'timer' else running[0].label + ' '}timer."
+                    + (" It's paused." if running[0].paused is not None else ""))
         return timers.list_timers()
     if _CANCEL_TIMER.match(said):
         return timers.cancel_timer()
+    if (m := _PAUSE_TIMER.match(said)) and (m.group("label") or "").lower() not in _NOT_LABELS:
+        return timers.pause_timer(m.group("label") or "")
+    if (m := _RESUME_TIMER.match(said)) and (label := m.group("label") or m.group("label2") or "").lower() not in _NOT_LABELS:
+        return timers.resume_timer(settings, label)
     if m := _TIMER_COUNT.match(said):
         n = len(timers.timers)
         return "No timers are running." if not n else f"1 timer is running. {timers.list_timers()}" if n == 1 \
@@ -2873,7 +2881,7 @@ def _timer_answer(said: str, settings: Settings) -> str | None:
         return timers.cancel_timer(m.group("label"))
     if (m := _CHECK_NAMED_TIMER.match(said)) and (label := (m.group("label") or m.group("label2")).lower()) not in _NOT_LABELS:
         timer = timers.timers.get(label)
-        return (f"{timers.spoken(timer.ends - time.monotonic())} left on the {timer.label} timer." if timer
+        return (f"{timers.spoken(timers.left(timer))} left on the {timer.label} timer." if timer
                 else f"There's no {label} timer. {timers.list_timers()}")
     if (m := _SET_NAMED_TIMER.match(said)) and (label := (m.group("label") or m.group("label2"))).lower() not in _NOT_LABELS:
         n, unit = (m.group(2), m.group(3)) if m.group("label") else (m.group("n2"), m.group("u2"))
@@ -3430,6 +3438,127 @@ def _spot_back(spot: str) -> str:
     return re.sub(r"\bI\b", "you", spot)
 
 
+_DONE_FILE = "done-last.json"
+_DONE_VERBS = {"fed": "feed", "feed": "feed", "watered": "water", "water": "water", "taken": "take", "took": "take",
+               "take": "take", "walked": "walk", "walk": "walk", "changed": "change", "change": "change",
+               "cleaned": "clean", "clean": "clean", "charged": "charge", "charge": "charge", "paid": "pay", "pay": "pay",
+               "emptied": "empty", "empty": "empty", "washed": "wash", "wash": "wash", "topped up": "top up",
+               "top up": "top up", "checked": "check", "check": "check", "hoovered": "hoover", "hoover": "hoover",
+               "mowed": "mow", "mown": "mow", "mow": "mow", "put out": "put out", "defrosted": "defrost",
+               "defrost": "defrost", "descaled": "descale", "descale": "descale", "serviced": "service", "service": "service"}
+_DONE_PAST = {"feed": "fed", "take": "took", "pay": "paid", "empty": "emptied", "top up": "topped up", "mow": "mowed",
+              "put out": "put out"}
+_DONE_VERB = r"(?P<verb>" + "|".join(sorted(map(re.escape, _DONE_VERBS), key=len, reverse=True)) + r")"
+_DONE_LOG = re.compile(_NAME + r"(?:(?:log|note|record|mark down|write down) (?:that )?I(?:'ve| have)? (?:just )?|I(?:'ve| have) just |I just )"
+                       + _DONE_VERB + r" (?P<obj>[a-z0-9' ]+?)" + _END, re.I)
+_DONE_ASK = re.compile(_NAME + r"(?:when (?:did I last|was the last time I|did I|have I last) " + _DONE_VERB.replace("verb", "v1") + r" (?P<o1>[a-z0-9' ]+?)(?: last)?"
+                       r"|how long (?:has it been |is it |ago (?:was it )?)?since I (?:last )?" + _DONE_VERB.replace("verb", "v2") + r" (?P<o2>[a-z0-9' ]+?)"
+                       r"|(?:have|did) I " + _DONE_VERB.replace("verb", "v3") + r" (?P<o3>[a-z0-9' ]+?) (?P<today>today|yet|this morning|tonight|this week))" + _END, re.I)
+_DONE_FILLER = {"the", "my", "your", "a", "an", "our", "some"}
+_DONE_COUNT = re.compile(_NAME + r"how many times (?:have I|did I) " + _DONE_VERB + r" (?P<obj>[a-z0-9' ]+?) (?P<span>today|this week|this month|in the last (?:7|seven) days|in the last week)" + _END, re.I)
+_DONE_TODAY = re.compile(_NAME + r"(?:what (?:have I|did I) (?:done|do|get done|logged)(?: so far)? today|what(?:'s| have) I (?:logged|ticked off) today)" + _END, re.I)
+_DONE_FORGET = re.compile(_NAME + r"(?:forget (?:that )?I " + _DONE_VERB + r" (?P<obj>[a-z0-9' ]+?)|I (?:didn'?t|haven'?t) (?:actually |really )?" + _DONE_VERB.replace("verb", "v2") + r" (?P<obj2>[a-z0-9' ]+?)(?: yet| after all)?)" + _END, re.I)
+KEEP_DONE_TIMES = 60
+
+
+def _done_words(obj: str) -> list[str]:
+    return [w for w in re.findall(r"[a-z0-9']+", obj.lower()) if w not in _DONE_FILLER]
+
+
+def _done_past(verb: str) -> str:
+    return _DONE_PAST.get(verb) or (verb + "d" if verb.endswith("e") else verb + "ed")
+
+
+def _done_when(at: dt.datetime, now: dt.datetime) -> str:
+    days = (now.date() - at.date()).days
+    day = "today" if days == 0 else "yesterday" if days == 1 else f"on {at:%A}" if days < 7 else f"on {at.day} {at:%B}"
+    mins = int((now - at).total_seconds() // 60)
+    ago = ("just now" if mins < 1 else f"{mins} minute{'s' if mins != 1 else ''} ago" if mins < 60
+           else f"{mins // 60} hour{'s' if mins // 60 != 1 else ''} ago" if mins < 48 * 60
+           else f"{days} days ago")
+    return f"{day} at {at:%H:%M}, {ago}"
+
+
+def _done_last_answer(said: str, settings: Settings, now: dt.datetime | None = None) -> str | None:
+    """'I've just fed the cat', 'log that I took my tablets', 'I just watered the plants' note the time; 'when did I last
+    feed the cat?', 'how long since I changed the bed?' and 'have I taken my tablets today?' read it back.
+    Kept in done-last.json in the memory folder, the newest time for each thing."""
+    if not getattr(settings, "memory_dir", None):
+        return None
+    import homestore as hs
+    now = (now or dt.datetime.now()).replace(second=0, microsecond=0)
+    if m := _DONE_LOG.match(said):
+        verb, words = _DONE_VERBS[m.group("verb").lower()], _done_words(m.group("obj"))
+        if not words:
+            return None
+        done = hs.load(settings, _DONE_FILE, {})
+        key = verb + " " + " ".join(words)
+        was = done.pop(key, {})
+        stamp = now.strftime("%Y-%m-%d %H:%M")
+        times = ([t for t in was.get("times", [was["at"]] if was.get("at") else []) if t != stamp] + [stamp])[-KEEP_DONE_TIMES:]
+        done[key] = {"verb": verb, "obj": _spot_back(m.group("obj")), "at": stamp, "times": times}
+        while len(done) > 100:
+            done.pop(next(iter(done)))
+        hs.save(settings, _DONE_FILE, done)
+        return f"Noted, you {_done_past(verb)} {done[key]['obj']} at {now:%H:%M}."
+    if _DONE_TODAY.match(said):
+        today = now.strftime("%Y-%m-%d")
+        found = sorted((v["at"][11:], v) for v in hs.load(settings, _DONE_FILE, {}).values() if v.get("at", "").startswith(today))
+        if not found:
+            return "Nothing logged yet today. Say something like \"I've just fed the cat\" and I'll keep track."
+        return "Today you " + _said_list([f"{_done_past(v['verb'])} {v['obj']} at {t}" for t, v in found]) + "."
+    if m := _DONE_FORGET.match(said):
+        verb = _DONE_VERBS[(m.group("verb") or m.group("v2")).lower()]
+        words = _done_words(m.group("obj") or m.group("obj2"))
+        done = hs.load(settings, _DONE_FILE, {})
+        key = next((k for k, v in reversed(list(done.items())) if v.get("verb") == verb and words and all(w in _done_words(v["obj"]) for w in words)), None)
+        if key is None:
+            return None if m.group("v2") else "I didn't have a note of that anyway."
+        entry = done[key]
+        times = entry.get("times", [entry["at"]])[:-1]
+        if times:
+            entry.update(at=times[-1], times=times)
+            back = f" You last {_done_past(verb)} {entry['obj']} {_done_when(dt.datetime.strptime(times[-1], '%Y-%m-%d %H:%M'), now)}."
+        else:
+            del done[key]
+            back = ""
+        hs.save(settings, _DONE_FILE, done)
+        return f"Okay, I've taken that off.{back}"
+    if m := _DONE_COUNT.match(said):
+        verb, words = _DONE_VERBS[m.group("verb").lower()], _done_words(m.group("obj"))
+        span = m.group("span").lower()
+        since = (now.date() if span == "today" else now.date() - dt.timedelta(days=now.weekday()) if span == "this week"
+                 else now.date().replace(day=1) if span == "this month" else now.date() - dt.timedelta(days=6))
+        hits = [v for v in hs.load(settings, _DONE_FILE, {}).values() if v.get("verb") == verb and words and all(w in _done_words(v["obj"]) for w in words)]
+        times = sorted({t for v in hits for t in v.get("times", [v["at"]]) if t[:10] >= since.isoformat()})
+        what = f"{_done_past(verb)} {hits[0]['obj'] if hits else _spot_back(m.group('obj'))}"
+        if not times:
+            return f"I haven't got a note of that {span}."
+        n = len(times)
+        return f"{'Once' if n == 1 else 'Twice' if n == 2 else f'{n} times'} {span}. You last {what} {_done_when(dt.datetime.strptime(times[-1], '%Y-%m-%d %H:%M'), now)}."
+    m = _DONE_ASK.match(said)
+    if not m:
+        return None
+    n = next(i for i in "123" if m.group("v" + i))
+    verb, obj = _DONE_VERBS[m.group("v" + n).lower()], m.group("o" + n)
+    words = _done_words(obj)
+    done = hs.load(settings, _DONE_FILE, {})
+    hits = [v for v in done.values() if v.get("verb") == verb and words and all(w in _done_words(v["obj"]) for w in words)]
+    said_back = f"{_done_past(verb)} {_spot_back(obj)}"
+    if not hits:
+        return (f"I haven't got a note of that. Next time, say \"I've just {said_back.replace('your', 'my')}\" and I'll remember when."
+                if not m.group("today") else f"I haven't got a note of you doing that. Say \"I've just {said_back.replace('your', 'my')}\" when you do.")
+    last = max(hits, key=lambda v: v["at"])
+    at = dt.datetime.strptime(last["at"], "%Y-%m-%d %H:%M")
+    if m.group("today"):
+        word = m.group("today").lower()
+        since = (now.date() - dt.timedelta(days=now.weekday())) if word == "this week" else now.date()
+        if at.date() >= since:
+            return f"Yes, you {_done_past(verb)} {last['obj']} {_done_when(at, now)}."
+        return f"Not {'this week' if word == 'this week' else 'today'}. You last {_done_past(verb)} {last['obj']} {_done_when(at, now)}."
+    return f"You last {_done_past(verb)} {last['obj']} {_done_when(at, now)}."
+
+
 def _where_things_answer(said: str, settings: Settings) -> str | None:
     """'I parked on level 3, bay 42', 'where did I park?', 'I've got the car', 'I put my passport in the top drawer',
     'where's my passport?', 'what have I put away?', 'I've found my keys': answered on the spot. Parking is the same note
@@ -3677,6 +3806,7 @@ def instant_answer(text: str, settings: Settings, now: time.struct_time | None =
             or (found := _countdown_answer(said, settings, dt.date(now.tm_year, now.tm_mon, now.tm_mday))) is not None \
             or (found := _where_things_answer(said, settings)) is not None \
             or (found := _todo_answer(said, settings)) is not None \
+            or (found := _done_last_answer(said, settings)) is not None \
             or (found := _snooze_answer(said, settings)) is not None \
             or (found := _alarm_more(said, settings)) is not None \
             or (found := _alarm_answer(said, settings)) is not None:

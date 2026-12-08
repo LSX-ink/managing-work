@@ -717,10 +717,38 @@ function repeatLast(slow = false) {
     return true;
 }
 
+// "What was that number again?": read back just the numbers in his last answer, slowly, long ones digit by digit
+// in small groups (phone numbers, booking references), so you can write them down.
+const NUMBER_REPEAT = /^(?:(?:hey |ok |okay )?(?:alfred|alfie|jarvis),? )?(?:(?:sorry,? )?what(?:'s| was| is) (?:that|the) (?:number|phone number|reference|code)(?: again)?|(?:say|repeat|read)(?: me)? (?:that|the) (?:number|phone number|reference|code)(?: again)?(?: slowly)?|(?:can you |could you )?(?:say|repeat|read)(?: me)? (?:that|the) (?:number|phone number|reference|code) again(?: slowly)?)(?:,? (?:alfred|jarvis|please))*[.?!]?$/i;
+// numbersToSay start
+function numbersToSay(text) {
+    const found = String(text || '').match(/[A-Z]{0,3}\d[\d \-]*\d|\d/g) || [];
+    const said = found.map((raw) => {
+        const plain = raw.replace(/[ \-]/g, '');
+        if (plain.replace(/\D/g, '').length < 5) return raw.trim();
+        const letters = plain.match(/^[A-Z]*/)[0].split('');
+        const digits = plain.slice(letters.length).split('');
+        const groups = [];
+        for (let i = 0; i < digits.length; i += digits.length - i === 4 ? 4 : 3) groups.push(digits.slice(i, i + (digits.length - i === 4 ? 4 : 3)).join(' '));
+        return (letters.length ? letters.join(' ') + ', ' : '') + groups.join(', ');
+    });
+    return [...new Set(said)];
+}
+// numbersToSay end
+function repeatNumbers() {
+    const said = numbersToSay(lastAnswer.map((m) => m.text || '').join(' '));
+    if (!said.length) return false;
+    const text = said.length === 1 ? said[0] : said.join('. Then, ');
+    queue.push({ text, speak: text, part: true, slow: true });
+    playNext();
+    return true;
+}
+
 // One whole thing you said: send it to Alfred, unless he waits for his name and it wasn't used.
 function heard(text) {
     const recent = Date.now() - lastSpokeAt < FOLLOW_UP_MS;
     const forMe = recent || !wakeOnly || calledByName(text);
+    if (NUMBER_REPEAT.test(text.trim()) && forMe && repeatNumbers()) return;
     if (SLOW_REPEAT.test(text.trim()) && forMe && repeatLast(true)) return;
     if (REPEAT.test(text.trim()) && forMe && repeatLast()) return;
     if (forMe && quickCommand(text)) return;
