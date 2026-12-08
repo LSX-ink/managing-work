@@ -32,6 +32,7 @@ The tracker is ig_tracker.json in the owner's "Instagram DMs" folder. The schedu
     python -m hq.wren plan [uk] [world]          add the next batch from Hawk's leads (default 15 + 10)
     python -m hq.wren forget <ig>                delete what we hold on a business (UK GDPR request)
     python -m hq.wren dry_run on|off · kill on|off · facts
+    python -m hq.wren followups_add <file>       the owner's old IG DMs join the weekend follow-ups ("ig|name|sent|date|country")
     python -m hq.wren nudges_add <file>          load the "check your DM" list (one "name|status" a line)
     python -m hq.wren nudged <id> <ig> <text>    Robin posted the "check your DM" comment on their newest post
     python -m hq.wren nudge_skip <id> <reason>   don't comment on this one (ad, giveaway, sad news, inactive, no reply...)
@@ -529,6 +530,45 @@ TRADES = ("plumb", "electric", "roof", "lock", "paint", "clean", "contractor", "
           "handyman", "gas", "carpet", "window", "fenc", "pest", "fumigat", "renovat", "furnace", "air con")
 
 
+BARBER_MAX = 1  # per daily batch (owner: barbers max 1 in every 12 messages)
+
+
+def is_barber(p: dict) -> bool:
+    return "barber" in f"{p.get('kind') or ''} {p.get('name') or ''}".lower()
+
+
+def followups_add(data: dict, lines: list[str], brain=None) -> tuple[int, list[str]]:
+    """Owner-sent Instagram DMs from the old daily lists join Wren's weekend follow-ups (coordinator, 8 Dec 2026).
+    Lines: "ig|name|messages sent so far|last message date|country". They come in as dm_sent with their earlier
+    follow-ups counted, so MAX_FOLLOW_UPS still holds; no-thanks, opted out and do-not-contact are skipped."""
+    added, skipped = 0, []
+    for line in lines:
+        bits = [x.strip() for x in line.split("|")]
+        if len(bits) < 4 or not bits[0].lstrip("@"):
+            continue
+        ig, name, last = bits[0].lstrip("@"), bits[1], bits[3][:10]
+        try:
+            sent = max(1, int(bits[2] or 1))
+        except ValueError:
+            sent = 1
+        if account(data, ig) is not None:
+            skipped.append(f"{ig}: already Wren's")
+            continue
+        a = {"ig": ig, "name": name, "country": bits[4] if len(bits) > 4 else "", "kind": "", "stage": "dm_sent",
+             "list": "owner list", "style": "owner-sent long DM", "dm_type": "dm", "dm_at": last,
+             "follow_ups": [last] * (sent - 1), "short": "", "story": "", "full": ""}
+        if len(a["follow_ups"]) >= MAX_FOLLOW_UPS:
+            skipped.append(f"{ig}: already had {MAX_FOLLOW_UPS} follow-ups")
+            continue
+        why = blocked_contact(a, brain)
+        if why:
+            skipped.append(f"{ig}: {why}")
+            continue
+        data["accounts"].append(a)
+        added += 1
+    return added, skipped
+
+
 def plan(s, b, data: dict, uk: int = 15, world: int = 10) -> list[dict]:
     """Add tomorrow's batch from Hawk's leads (LAUNCH 42-48, 88, 90): Owl-checked active Instagram accounts, weak
     websites only, trades guaranteed places, a spread of countries, nobody contacted before or on the do-not-contact
@@ -565,13 +605,20 @@ def plan(s, b, data: dict, uk: int = 15, world: int = 10) -> list[dict]:
         per_kind[kind] = per_kind.get(kind, 0) + 1
         if len(picked["GB"]) >= uk * 3 and len(picked["W"]) >= world * 3:
             break
-    added = []
+    added, barbers = [], 0
     for grp, n in (("GB", uk), ("W", world)):
-        for score, p, h, pt in sorted(picked[grp], key=lambda x: -x[0])[:n]:
+        got = 0
+        for score, p, h, pt in sorted(picked[grp], key=lambda x: -x[0]):
+            if got >= n:
+                break
+            if is_barber(p) and barbers >= BARBER_MAX:
+                continue  # owner: barbers at most 1 in every 12, so 1 per daily batch
             name = outbox._base_name(p)
             short, story, full = finch_texts(name, pt)
             if problems("dm", short, a={"name": name}) or len(story) > DM_MAX:
                 continue
+            barbers += is_barber(p)
+            got += 1
             a = {"ig": h, "name": name, "country": p.get("country"), "kind": p.get("kind"), "town": p.get("town", ""),
                  "lead_id": p["id"], "list": uk_now().date().isoformat(), "style": "warm-up + short DM",
                  "stage": "warmup_due", "point": pt, "score": round(score, 2), "short": short, "story": story,
@@ -742,6 +789,11 @@ def main(argv: list[str]) -> int:
         print("cleared")
     elif cmd == "status":
         print(status_line(data, b))
+    elif cmd == "followups_add":  # the owner's old Instagram DMs join Wren's weekend follow-ups
+        added, skipped = followups_add(data, Path(rest[0]).read_text(encoding="utf-8").splitlines(), b)
+        save(data)
+        b.log("wren", f"Wren took over {added} weekend follow-ups from the owner's old Instagram lists.", "info")
+        print(json.dumps({"added": added, "skipped": skipped}, ensure_ascii=False, indent=1))
     elif cmd == "nudges_add":
         lines = Path(rest[0]).read_text(encoding="utf-8").splitlines()
         added = nudges_add(data, lines)
