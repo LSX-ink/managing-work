@@ -159,3 +159,38 @@ def test_check_your_dm_comments():
     assert wren.caps(b, at(10, day=16))["nudge"] == 10
     b["dnc.gym"] = "said no"
     assert wren.nudge_blocked(d["nudges"][1], d, b)
+
+
+def test_owner_dms_join_weekend_follow_ups():
+    d, b = mk(0), FakeBrain({"ig.declined.nope": True})
+    added, skipped = wren.followups_add(d, ["@first|First Co|1|2026-12-01|GB", "second|Second Co|2|2026-12-02|GH",
+                                            "done|Done Co|3|2026-12-01|GB", "nope|Nope Co|1|2026-12-01|GB",
+                                            "first|First Co|1|2026-12-01|GB", "(not saved)|", "bad line"], b)
+    assert added == 2 and len(skipped) == 3
+    assert [a["ig"] for a in d["accounts"]] == ["first", "second"] and len(d["accounts"][1]["follow_ups"]) == 1
+    assert wren.next_actions(d, b, at(10, day=8)) == []  # weekdays: no follow-ups
+    acts = wren.next_actions(d, b, at(10, day=12))
+    assert [(a["do"], a["ig"], a["number"]) for a in acts] == [("follow_up", "first", 1), ("follow_up", "second", 2)]
+    wren.record(d, "finch", "dm", "second", "x", at(11, day=12))
+    assert [a["ig"] for a in wren.next_actions(d, b, at(10, day=19))] == ["first"]  # second has had its 2
+
+
+def test_one_barber_per_batch():
+    assert wren.BARBER_MAX == 1
+    assert wren.is_barber({"kind": "Barber shop", "name": "X"}) and wren.is_barber({"kind": "", "name": "Ras Barbers"})
+    assert not wren.is_barber({"kind": "plumber", "name": "Flow"})
+
+
+def test_plan_takes_one_barber_and_keeps_trades(monkeypatch):
+    from hq import outbox
+    leads = [{"id": i, "name": f"Barber {i}", "kind": "barber", "country": "GB", "rating": 5, "reviews": 200}
+             for i in range(5)] + [{"id": 10 + i, "name": f"Plumb {i}", "kind": "plumber", "country": "GB"}
+                                   for i in range(3)]
+    monkeypatch.setattr(outbox, "limited_companies", lambda b: set(), raising=False)
+    monkeypatch.setattr(outbox, "sole_traders", lambda s, ltd: leads, raising=False)
+    monkeypatch.setattr(outbox, "_base_name", lambda p: p["name"], raising=False)
+    b = FakeBrain({f"ig.handle.{p['id']}": f"h{p['id']}" for p in leads})
+    d = mk(0)
+    added = wren.plan(None, b, d, 6, 0)
+    kinds = [a["kind"] for a in added]
+    assert kinds.count("barber") == 1 and kinds.count("plumber") == 3
