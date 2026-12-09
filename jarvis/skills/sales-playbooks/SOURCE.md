@@ -1,0 +1,1 @@
+From github.com/mbfinotti/sales-skills (MIT, commit b2ed362): 11 of 27 skills that fit a small web studio (cold openers, discovery, objections, red flags, negotiation, outbound sequences, personalisation, ICP, call review, recaps, subject lines). Written guides only (no evals).
