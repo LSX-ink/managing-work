@@ -1537,3 +1537,26 @@ def test_pause_and_resume_timers_by_voice():
                 t.task and t.task.cancel()
             timers.timers.clear()
     asyncio.run(run())
+
+
+def test_lap_times_fastest_and_average_by_voice():
+    import timers
+    from brain import instant_answer
+    en = Settings(speech_lang="en-GB")
+    timers.stopwatch.clear()
+    timers.last_laps.clear()
+    assert instant_answer("what were my lap times?", en) == 'There are no laps yet. Say "lap" while the stopwatch is running.'
+    instant_answer("start a stopwatch", en)
+    timers.stopwatch["laps"] = [62.4, 58.31, 60.0]
+    assert instant_answer("Alfred, what were my lap times?", en) == "Lap 1: 1 minute 2 seconds, lap 2: 58.3 seconds, lap 3: 1 minute."
+    assert instant_answer("what was my fastest lap?", en) == "Your fastest lap was lap 2, at 58.3 seconds."
+    assert instant_answer("which was the slowest lap", en) == "Your slowest lap was lap 1, at 1 minute 2 seconds."
+    assert instant_answer("what was my average lap time", en) == "Your average lap was 1 minute, over 3 laps."
+    assert instant_answer("what was the last lap", en) == "Lap 3 was 1 minute."
+    instant_answer("stop the stopwatch", en)
+    assert instant_answer("read out my splits", en).startswith("Lap 1: 1 minute 2 seconds")  # still there once stopped
+    instant_answer("start a stopwatch", en)
+    timers.stopwatch["laps"] = [12.0, 14.6]
+    assert instant_answer("what was my average lap", en) == "Your average lap was 13.3 seconds, over 2 laps."
+    timers.stopwatch.clear()
+    timers.last_laps.clear()

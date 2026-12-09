@@ -2837,6 +2837,9 @@ _START_WATCH = re.compile(_NAME + r"(?:(?:start|begin|restart|reset|set) " + _WA
 _CHECK_WATCH = re.compile(_NAME + r"(?:how long (?:has|is|on) " + _WATCH + r"(?: been)?(?: running| going| on)?|"
                           r"(?:check|what(?:'s| is)) " + _WATCH + r"(?: at| on| say| time)?|" + _WATCH + r" time)" + _END, re.I)
 _LAP_WATCH = re.compile(_NAME + r"(?:lap|split|lap time|take a lap|mark a lap)" + _END, re.I)
+_LAP_REPORT = re.compile(_NAME + r"(?:what (?:were|are) (?:my |the )?(?:lap|split)(?: times)?s?|(?:read|tell me|give me) (?:out )?(?:my |the )?(?:lap|split)(?: times)?s?"
+                         r"|what was (?:my |the )?(?P<which>fastest|quickest|best|slowest|worst|average|last) (?:lap|split)(?: time)?"
+                         r"|(?:which|what) (?:was|is) (?:my |the )?(?P<which2>fastest|quickest|slowest) (?:lap|split))" + _END, re.I)
 _STOP_WATCH = re.compile(_NAME + r"(?:stop|end|finish|cancel|pause) " + _WATCH + _END, re.I)
 
 
@@ -2849,6 +2852,8 @@ def _timer_answer(said: str, settings: Settings) -> str | None:
         return timers.stop_stopwatch()
     if _LAP_WATCH.match(said):
         return timers.lap_stopwatch()
+    if m := _LAP_REPORT.match(said):
+        return timers.lap_report((m.group("which") or m.group("which2") or "all").lower())
     if m := _SET_TIMER.match(said):
         groups = [g for g in m.groups() if g]
         seconds = 1800 if not groups else _seconds(groups[0], groups[1])

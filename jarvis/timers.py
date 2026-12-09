@@ -33,6 +33,7 @@ def left(timer: Timer, now: float | None = None) -> float:
 timers: dict[str, Timer] = {}
 on_break = False
 stopwatch: dict = {}  # {"start": monotonic seconds, "laps": [lap times]} while one is running
+last_laps: list[float] = []  # the laps of the stopwatch that was stopped last, for "what were my lap times?"
 
 
 def set_announcer(announce: Announce) -> None:
@@ -255,5 +256,30 @@ def stop_stopwatch(now: float | None = None) -> str:
         return "There's no stopwatch running."
     total = (time.monotonic() if now is None else now) - stopwatch["start"]
     laps = len(stopwatch["laps"])
+    last_laps[:] = stopwatch["laps"]
     stopwatch.clear()
     return f"Stopped at {spoken(total)}{f' after {laps} lap' + ('s' if laps != 1 else '') if laps else ''}."
+
+
+def _lap_said(seconds: float) -> str:
+    """Laps under a minute keep a tenth of a second (12.3 seconds); longer ones are said like any time."""
+    return f"{seconds:.1f} seconds".replace(".0 seconds", " seconds") if seconds < 59.95 else spoken(seconds)
+
+
+def lap_report(which: str = "all") -> str:
+    """'What were my lap times?', 'what was my fastest lap?' (also 'slowest', 'average'), from the running
+    stopwatch or, once stopped, the last one."""
+    laps = stopwatch.get("laps") or last_laps
+    if not laps:
+        return "There are no laps yet. Say \"lap\" while the stopwatch is running."
+    if which in ("fastest", "quickest", "best"):
+        i = min(range(len(laps)), key=laps.__getitem__)
+        return f"Your fastest lap was lap {i + 1}, at {_lap_said(laps[i])}."
+    if which in ("slowest", "worst"):
+        i = max(range(len(laps)), key=laps.__getitem__)
+        return f"Your slowest lap was lap {i + 1}, at {_lap_said(laps[i])}."
+    if which == "average":
+        return f"Your average lap was {_lap_said(sum(laps) / len(laps))}, over {len(laps)} lap{'s' if len(laps) != 1 else ''}."
+    if which == "last":
+        return f"Lap {len(laps)} was {_lap_said(laps[-1])}."
+    return ", ".join(f"lap {i}: {_lap_said(t)}" for i, t in enumerate(laps, 1)).capitalize() + "."
