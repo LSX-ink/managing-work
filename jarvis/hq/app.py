@@ -256,6 +256,23 @@ async def dm_sent(body: dict):
     return {"ok": True, "note": note}
 
 
+
+@app.get("/api/drafts")
+async def drafts_list():
+    """HQ's preview queue: first drafts for businesses that said yes, waiting for the owner (hq.drafts)."""
+    return JSONResponse({"preview": BRAIN.get("drafts.preview") or []}, headers={"Cache-Control": "no-store"})
+
+
+@app.post("/api/drafts/approve")
+async def drafts_approve(body: dict):
+    """The owner approves a first draft. Approving only marks it; nothing is sent to the business from here."""
+    from hq import drafts
+    key = str(body.get("key") or "").strip()[:200]
+    if not key or not drafts.approve(BRAIN, key):
+        raise HTTPException(400, "Which draft?")
+    BRAIN.log("designer", f"you approved the first draft for {key}", "win", {"type": "draft-approved"})
+    return {"ok": True}
+
 def port_taken(port: int = PORT) -> bool:
     """Another HQ already answers on this port (30 Nov 2026: HQ now starts at boot and at log-on, so the second one
     must step aside before its agents start, or Vera could send twice)."""
