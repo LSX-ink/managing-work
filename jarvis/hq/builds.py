@@ -25,6 +25,14 @@ def main(argv: list[str]) -> str:
         return "queued" if agents.queue_build(b, a[0], a[1], a[2], a[3]) else "already queued or built"
     if cmd == "done":
         agents.build_done(b, a[0], a[1])
+        if b.get("drafts.alert"):  # a yes's first draft is ready: the owner's phone gets the link to approve
+            import asyncio
+            import alerts
+            try:
+                asyncio.run(alerts.push(Settings(), b.get("drafts.alert"), "lead"))
+                b.set("drafts.alert", "")
+            except Exception:
+                pass  # Iris's next run sends it instead
         return "ok"
     if cmd == "status":
         return agents.build_line(b)

@@ -620,6 +620,15 @@ async def designer(ctx: Ctx) -> str:
     Bark has no API, so the daily scan runs in the owner's Chrome (the "Bark daily" task) and reports here with
     bark_report(); Iris shows where it's up to and warns when a day is missed."""
     b = ctx.brain
+    try:  # owner, 9 Dec 2026: a yes gets a first draft from their Google Business Profile + the short form
+        from hq import drafts
+        await drafts.run(ctx)
+    except Exception as exc:
+        b.set("drafts.error", repr(exc)[:200])
+    if b.get("drafts.alert"):
+        import alerts
+        await alerts.push(ctx.settings, b.get("drafts.alert"), "lead")
+        b.set("drafts.alert", "")
     try:
         await asyncio.to_thread(top_up_builds, ctx)
     except Exception as exc:
@@ -650,11 +659,11 @@ async def designer(ctx: Ctx) -> str:
 # Owner, 30 Nov 2026: "give Iris 3 assistant builders so 4 mock-ups are built at once. Bark and lead-site mock-ups
 # first, then email leads, then Instagram DM leads." Leads wait in one queue; the builder run takes the top 4.
 BUILDERS = ("Iris", "Ivy", "Isla", "Indie")  # Iris leads; Ivy, Isla and Indie are her assistant builders
-BUILD_ORDER = {"bark": 0, "lead_site": 0, "email": 1, "dm": 2}
+BUILD_ORDER = {"draft": -1, "bark": 0, "lead_site": 0, "email": 1, "dm": 2}  # draft: a business that said yes (hq.drafts)
 
 
 def queue_build(b, source: str, name: str, ref: str = "", note: str = "") -> bool:
-    """Puts a lead in the mock-up queue. source: bark, lead_site, email or dm. False if it's already queued or built."""
+    """Puts a lead in the mock-up queue. source: draft, bark, lead_site, email or dm. False if it's already queued or built."""
     if source not in BUILD_ORDER:
         raise ValueError(f"unknown mock-up source {source!r}")
     import time as _time
@@ -692,6 +701,9 @@ def build_done(b, key: str, link: str = "") -> None:
         src, ref = key.split(":", 1)
         if src in ("email", "dm") and ref.isdigit():  # where Vera (emails) and Blade (DMs) look for a finished page
             b.set(f"ready.{ref}", link)
+        if src == "draft":  # a yes's first draft waits for the owner's approval (hq.drafts); never sent automatically
+            from hq import drafts
+            b.set("drafts.alert", drafts.finished(b, key, link))
     b.log("designer", f"{who or 'A builder'} {'built' if link else 'held back'} {key.split(':', 1)[1]}"
                       + (f": {link}" if link else ""), "win" if link else "warn")
 
@@ -719,7 +731,7 @@ def build_line(b) -> str:
     busy = b.get("builds.active") or {}
     q = [i for i in b.get("builds.queue") or [] if i["key"] not in {a["key"] for a in busy.values()}]
     waits = {k: sum(i["source"] in ks for i in q) for k, ks in
-             (("Bark/lead-site", ("bark", "lead_site")), ("email", ("email",)), ("DM", ("dm",)))}
+             (("yes draft", ("draft",)), ("Bark/lead-site", ("bark", "lead_site")), ("email", ("email",)), ("DM", ("dm",)))}
     now = "; ".join(f"{w}: {i['name']}" for w, i in busy.items()) or "all 4 builders free"
     left = ", ".join(f"{v} {k}" for k, v in waits.items() if v) or "nothing"
     return f"Building: {now}. Waiting: {left}."
@@ -824,6 +836,9 @@ def payment_notes(rows: list[dict], b) -> list[str]:
         who = r.get("name") or r.get("email") or "Someone"
         email = r.get("email") or "no email"
         it = names.get(r.get("item") or "")
+        if it:  # a website build paid for (full or deposit): Iris starts the first draft (hq.drafts)
+            from hq import drafts
+            drafts.from_payment(b, it[0], r.get("name") or r.get("email") or "", r.get("email") or "", str(pid))
         pence = int(r.get("amount") or 0)
         amount = _money(pence)
         if not it:
@@ -1312,6 +1327,8 @@ async def free_form_yeses(ctx: Ctx) -> list[str]:
         if not data.get("freeOffer") or b.get(f"free_form.seen.{r['id']}"):
             continue
         b.set(f"free_form.seen.{r['id']}", True)
+        from hq import drafts  # owner, 9 Dec 2026: their first draft starts from Google + this form
+        drafts.from_free_form(b, r["id"], {**data, "business": data.get("business") or r.get("business") or ""})
         closed = outbox.note_free_yes(b, r.get("business") or "", (r.get("email") or "").lower())
         note = f"FREE OFFER YES: {r.get('business')} filled in the form ({r.get('email')}). Their details and photos are in your email."
         notes.append(note + (f" {closed}" if closed.startswith("FREE OFFER FULL") else ""))
