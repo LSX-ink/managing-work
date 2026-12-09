@@ -1,0 +1,1 @@
+From github.com/thecraighewitt/skills (MIT, commit fdbf39b): all 21 guides in its sales folder (cold calls and emails, discovery, objections, negotiation, proposals and pricing, outbound sequences, referrals, call debriefs). Written guides only.

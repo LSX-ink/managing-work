@@ -1,0 +1,1 @@
+From github.com/peterbamuhigire/proposal-skills (MIT, commit 6b1ffbb): 5 skills for website proposals, care/maintenance plans, premium pricing and value defence, discovery and objection handling. Written guides only.
