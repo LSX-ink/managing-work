@@ -158,7 +158,9 @@ async def state():
                          "drafts_per_day": facts.get("settings.drafts_per_day", 20),
                          "videos": facts.get("settings.videos", False),
                          "send_per_day": facts.get("settings.send_per_day", 15),
-                         "free_offer": facts.get("settings.free_offer") or {}},
+                         "free_offer": facts.get("settings.free_offer") or {},
+                         "concept_first": facts.get("settings.concept_first", True),
+                         "mockup_host": facts.get("settings.mockup_host") or {}},
             "memories": BRAIN.events(limit=1)[0]["id"] if BRAIN.events(limit=1) else 0,
         },
     })
@@ -223,6 +225,14 @@ async def settings(body: dict):
         if "free_offer_target" in body:
             offer["target"] = max(1, min(int(body["free_offer_target"]), 1000))
         BRAIN.set("settings.free_offer", offer)
+    if "concept_first" in body:  # owner, 9 Dec 2026: first emails wait for their concept; the offer email is the fallback
+        BRAIN.set("settings.concept_first", bool(body["concept_first"]))
+    if "email_builds_waiting" in body:  # email leads kept queued for the night's builders
+        BRAIN.set("settings.email_builds_waiting", max(1, min(int(body["email_builds_waiting"]), 60)))
+    if "mockup_host" in body:  # where new mock-ups go: {"url", "project", "folder"}; empty goes back to the main site
+        host = body["mockup_host"] if isinstance(body["mockup_host"], dict) else {}
+        BRAIN.set("settings.mockup_host", {k: str(host.get(k) or "").strip()[:300] for k in ("url", "project", "folder")}
+                  if host else {})
     BRAIN.log("hq", f"settings changed: {body}", "info")
     return {"ok": True}
 

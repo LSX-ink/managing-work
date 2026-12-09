@@ -2,7 +2,7 @@
 
 Owner, 30 Nov 2026: "give Iris 3 assistant builders so 4 mock-ups are built at once. Bark and lead-site mock-ups
 first, then email leads, then Instagram DM leads." The queue lives in the HQ brain (hq/agents.py: queue_build,
-next_builds, build_done). Each hourly builder run takes up to 4 leads, one per builder (Iris, Ivy, Isla, Indie),
+next_builds, build_done). Each builder run (3am to 6am) takes up to 4 leads, one per builder (Iris, Ivy, Isla, Indie),
 and builds them in parallel. This file is the brief every builder reads first. It replaces the old scratchpad BRIEF.md.
 
 ## Order
@@ -19,7 +19,8 @@ and builds them in parallel. This file is the brief every builder reads first. I
 - It must clearly beat their current website. If their site is already excellent, don't build. Report "strong site" with the reason.
 - Use British English for UK leads and the local spelling elsewhere. Sign off as Kinetic Web Designs. Never mention Claude, AI or Alfred anywhere on the page.
 - Booking and call buttons go to their real booking link or phone. Trades get a big tap-to-call button with their real number in the first screen.
-- Add `<meta name="robots" content="noindex, nofollow">`. The page lives at kinetic-live\m\<slug>\index.html.
+- Add `<meta name="robots" content="noindex, nofollow">`. The page lives at `<site_folder>\m\<slug>\index.html`, where site_folder comes with the lead from `python -m hq.builds next` (kinetic-live unless HQ's settings.mockup_host names the second mock-ups site).
+- File budget (owner, 9 Dec 2026): at most 25 files per page. Cloudflare Pages refuses a site of more than 20,000 files, which is what stopped every build on 16 Nov 2026. Put the CSS and JavaScript inside index.html, use up to 12 photos (.jpg or .webp, slimmed for phones) and one logo, load three.js and other libraries from a CDN, and never copy fonts, libraries or 3D models into the page folder. `hq.builds done` warns when a page goes over.
 - A link that has already been sent never changes. If that slug exists and was sent, use <slug>-v2.
 
 ## The raised standard (owner, 10 Nov 2026). Every page must pass all five checks before it ships.
@@ -35,9 +36,10 @@ Only use the GPU from 3am to 6am. Outside those hours, run every headless browse
 Kill only the browsers and servers you started, by exact PID.
 
 ## When a page is done
-1. Deploy: `npx wrangler pages deploy . --project-name kinetic --branch main --commit-dirty=true`. Run it from kinetic-live.
-2. Load the live link and check it once.
-3. Record it: `agents.build_done(brain, key, link)`. If it was held back, use an empty link.
+1. Deploy with the `deploy` command that came with the lead from `python -m hq.builds next` (it names the right folder and Pages project). The page's link is `<link_base>/m/<slug>/`.
+2. Load the live link and check it once. Every email lead's first email waits for this page (owner, 9 Dec 2026: "all emails get a concept"), so only record a link that passed all five checks.
+3. Record it: `python -m hq.builds done KEY LINK`. If it was held back, leave the link out.
+4. When `python -m hq.builds next` prints `[]` with a "no mock-ups built" note, the site is too full: stop and leave it for the owner (see that note).
 
 ## Lead sites (owner, 30 Nov 2026)
 - Skip Australian jobs only. South African jobs are welcome on the lead sites. Cold email still skips South Africa and Australia.

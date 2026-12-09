@@ -149,7 +149,7 @@ def pc_checks(b: Brain, home: Path | None = None, live: Path | None = None) -> d
         out["disk_space"] = free >= float(b.get("settings.min_free_gb") or MIN_FREE_GB)
     except OSError:
         pass
-    live = live or outbox.LIVE
+    live = live or Path(outbox.mockup_host(b)["folder"])  # the folder new mock-ups go into (owner, 9 Dec 2026)
     if live.exists():
         if time.time() - float(b.get("health.site_files_checked") or 0) > 3600:
             b.set("health.site_files", site_files(live))
@@ -710,19 +710,27 @@ def build_done(b, key: str, link: str = "") -> None:
 
 def top_up_builds(ctx: Ctx, waiting: int = 8) -> int:
     """Keeps the builders fed when Bark and the lead sites are quiet: email leads (Vera's candidates with no page yet),
-    then Instagram DM leads. Bark and lead-site leads are queued by the scan as they come in and still go first."""
+    then Instagram DM leads. Bark and lead-site leads are queued by the scan as they come in and still go first.
+    Owner, 9 Dec 2026 (every email carries a concept): email leads are counted on their own, so queued DM leads never
+    leave the night's builders without settings.email_builds_waiting (default: waiting) email leads to build."""
     from hq import outbox
     b, s = ctx.brain, ctx.settings
-    have = len(b.get("builds.queue") or [])
+    q = b.get("builds.queue") or []
+    have, emails = len(q), sum(i.get("source") == "email" for i in q)
+    want = int(b.get("settings.email_builds_waiting") or waiting)
     added = 0
     ltd = outbox.limited_companies(b)
     for src, leads in (("email", outbox.candidates(s, ltd)), ("dm", outbox.sole_traders(s, ltd))):
         for lead in leads:
-            if have + added >= waiting:
-                return added
+            if (emails >= want) if src == "email" else (have + added >= waiting):
+                break
             if b.get(f"ready.{lead['id']}") or b.get(f"skip.{lead['id']}") or b.get(f"ig.none.{lead['id']}"):
                 continue
-            added += queue_build(b, src, lead["name"], str(lead["id"]))
+            if src == "email" and outbox.free_offer_lead(b, lead.get("email") or ""):
+                continue  # already had the offer email: no concept to build for a first email
+            if queue_build(b, src, lead["name"], str(lead["id"])):
+                added += 1
+                emails += src == "email"
     return added
 
 
@@ -1428,7 +1436,7 @@ async def _send_first(ctx: Ctx) -> str:
     await outbox.check_companies(ctx)  # UK leads that are limited companies can be emailed too (PECR)
     handmade = handmade_only(b)
     free_said = ""
-    if outbox.free_offer_on(b):  # owner, 24 Nov 2026: the free website offer, to businesses with weak websites
+    if outbox.free_offer_on(b) and not (handmade and concept_first(b)):  # owner, 24 Nov 2026: the offer email first
         said = await _send_free_first(ctx)
         if said.startswith("sent") or not handmade:
             return said
@@ -1491,9 +1499,29 @@ async def _send_first(ctx: Ctx) -> str:
         if said.startswith("sent"):
             note_first_sent(b, p)
             return said
+    if handmade and concept_first(b) and outbox.free_offer_on(b):
+        # owner, 9 Dec 2026: no concept ready to send (the builders work 3am to 6am), so the offer email goes instead,
+        # and the day's emails never drop to zero while the builders catch up. Turning the offer off in HQ stops it.
+        said = await _send_free_first(ctx)
+        if said.startswith("sent"):
+            return said
+        free_said = said
     if handmade:
         return (f"free offer: {free_said}; " if free_said else "") + "no hand-built 3D mock-ups waiting to be emailed"
     return "no fresh leads with an email address right now (Hawk will find more)"
+
+
+def concept_first(b) -> bool:
+    """Owner, 9 Dec 2026: "all emails get a concept, even if that means fewer emails per day". A lead's first email
+    waits for its concept (built and checked by Iris's builders, brain ready.<id>); the offer email with no concept
+    goes only when no concept is ready to send, and only while the offer is switched on (settings.free_offer)."""
+    return bool(b.get("settings.concept_first", True))
+
+
+def being_built(b, lead_id) -> bool:
+    """The lead is queued for (or getting) its concept, so it waits for that instead of the offer email."""
+    key = f"email:{str(lead_id).strip().lower()}"
+    return any(i.get("key") == key for i in [*(b.get("builds.queue") or []), *(b.get("builds.active") or {}).values()])
 
 
 async def _send_free_first(ctx: Ctx) -> str:
@@ -1510,6 +1538,8 @@ async def _send_free_first(ctx: Ctx) -> str:
     for p in leads:
         if b.get(f"skip.{p['id']}") or b.get(f"strong_site.{p['id']}"):
             continue
+        if concept_first(b) and (b.get(f"ready.{p['id']}") or being_built(b, p["id"])):
+            continue  # owner, 9 Dec 2026: its concept is built or on the way, so it gets the concept email instead
         if not p.get("audit") and b.get(f"audit.{p['id']}"):
             p["audit"] = b.get(f"audit.{p['id']}")
         # Leads whose website hasn't been checked yet are checked now, trades first (they're sorted first). 30 Nov
