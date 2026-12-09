@@ -72,7 +72,8 @@ GUIDE_LIBRARIES = {"emil-kowalski": "Emil Kowalski", "taste": "Taste Skill", "an
                    "short-form": "Short-form video", "youtube": "YouTube", "vertical-video": "Vertical video editing",
                    "video-toolkit": "Video toolkit", "copilot": "Captions and images", "expo": "Expo apps",
                    "web-apps": "Web apps", "ecc": "React, writing and publishing", "humanizer": "Humanizer",
-                   "gsap": "GSAP (official)", "lottiefiles": "LottieFiles motion design"}  # labels
+                   "gsap": "GSAP (official)", "lottiefiles": "LottieFiles motion design",
+                   "sales": "Sales (Craig Hewitt)", "sales-playbooks": "Sales playbooks", "proposals": "Proposals and pricing"}  # labels
 # The owner (27 Oct 2026): "when making websites always use all the skills so you get the best version". Every
 # website and mock-up build reads the website kit: these guides, in this order, all applied.
 WEBSITE_KIT = ["client-websites", "frontend-design", "taste-skill", "impeccable", "emil-design-eng", "baseline-ui",
