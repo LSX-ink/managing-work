@@ -50,6 +50,7 @@ class Agent:
     every: int = 0                      # minutes between runs (0: use times)
     times: tuple = ()                   # ("09:05", "13:05"): once after each of these each day
     hours: tuple = (0, 24)              # only between these hours
+    max_minutes: int = 30               # a run longer than this is stopped (10 Dec 2026, HQ fixes itself)
     division: str = "Kinetic Web Designs"  # which LSX business this agent works for
     running: bool = field(default=False, compare=False)
     run: object = None                  # async fn(ctx) -> str
@@ -1687,7 +1688,7 @@ def roster() -> list[Agent]:
               "addresses for Vera, Falcon audits websites four at a time for the free rebuild offer, and Owl checks "
               "Instagram accounts are active before they go on the DM list.",
               # 4 Nov 2026: four runs a day ran Vera out of leads by 1pm; now every hour of the working day
-              times=SCOUT_TIMES, run=scout),
+              times=SCOUT_TIMES, max_minutes=45, run=scout),
         Agent("closer", "Blade", "Closer", "🗡️", "#f72585", "Each morning: your Instagram DM list (with @names and mock-ups), plus follow-ups due. Drafts only.",
               times=("09:05", "13:05"), run=closer),
         Agent("concierge", "Echo", "Concierge", "💬", "#b5179e", "Watches Instagram DMs and comments Alfred answers; flags what needs you.",
@@ -1700,7 +1701,7 @@ def roster() -> list[Agent]:
               every=5, run=guardian),
         Agent("warden", "Vera", "Quality Control", "🔍", "#a78bfa",
               "Double-checks every email (house rules plus a strict AI editor) and sends the ones that pass, within safe daily limits.",
-              every=15, hours=(9, 18), run=warden),
+              every=15, hours=(9, 18), max_minutes=45, run=warden),
         Agent("designer", "Iris", "Bark Assistant", "🎨", "#f4a261",
               "Scans Bark and the lead sites, replies with a mock-up, tells expired or hired leads about our care plan. "
               "With her 3 assistant builders (Ivy, Isla, Indie) she builds 4 mock-ups at once: Bark and lead sites "
