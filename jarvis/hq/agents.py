@@ -697,6 +697,9 @@ def build_done(b, key: str, link: str = "") -> None:
     who = next((w for w, i in busy.items() if i["key"] == key), "")
     busy.pop(who, None)
     b.set("builds.active", busy)
+    if not link and key.split(":", 1)[0] in ("email", "dm"):
+        # 10 Dec 2026: a held-back lead (no real business, nothing to build) was re-queued by the next top-up
+        b.set(f"skip.{key.split(':', 1)[1]}", "held back by a builder")
     if link:
         b.set(f"builds.done.{key}", link)
         src, ref = key.split(":", 1)
