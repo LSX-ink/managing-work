@@ -1011,3 +1011,118 @@ def test_sentinel_instagram_token(monkeypatch):
     assert asyncio.run(agents.instagram_token_ok(s, Http(400, {"error": {"code": 190}}))) is False
     assert asyncio.run(agents.instagram_token_ok(s, Http(500, {}))) is None
     assert "expired" in agents.health_note("instagram_token", False, None)
+
+
+def _concept_setup(tmp_path, monkeypatch, leads):
+    import asyncio
+    from hq import agents, outbox
+    b = Brain(tmp_path / "b.db")
+    ctx = agents.Ctx(None, b, None)
+    sent = []
+
+    async def nothing(c):
+        return None
+
+    async def email_for(c, p):
+        return f"hi@{p['id']}.co.uk"
+
+    async def vet(c, p, name, to, subject, body, link, first, row=None, updated=False, free=False):
+        sent.append(("offer" if free else "concept", name, link))
+        return f"sent the first email to {name}"
+
+    async def offer(c):
+        sent.append(("offer", "", ""))
+        return "sent the offer email"
+    monkeypatch.setattr(outbox, "check_companies", nothing)
+    monkeypatch.setattr(outbox, "limited_companies", lambda brain: set())
+    monkeypatch.setattr(outbox, "candidates", lambda s, ltd: leads)
+    monkeypatch.setattr(outbox, "email_for", email_for)
+    monkeypatch.setattr(outbox, "already_emailed", lambda s, to: "")
+    monkeypatch.setattr(outbox, "first_email", lambda s, p, link, brain=None: ("A website idea", f"Hi {link}"))
+    monkeypatch.setattr(outbox, "praise_and_gap", lambda p, brain=None: ("", ""))
+    monkeypatch.setattr(agents, "_vet_and_send", vet)
+    monkeypatch.setattr(agents, "_send_free_first", offer)
+    return b, ctx, sent, lambda: asyncio.run(agents._send_first(ctx))
+
+
+def test_first_email_waits_for_its_concept_and_the_offer_is_only_the_fallback(tmp_path, monkeypatch):
+    # owner, 9 Dec 2026: "all emails get a concept, even if that means fewer emails per day"
+    leads = [{"id": 1, "name": "A Ltd"}, {"id": 2, "name": "B Ltd"}]
+    b, ctx, sent, run = _concept_setup(tmp_path, monkeypatch, leads)
+    b.set("settings.free_offer", {"active": True})
+    b.set("ready.2", "https://kineticwebdesigns.co.uk/m/b-ltd/")
+    assert run().startswith("sent") and sent == [("concept", "B Ltd", "https://kineticwebdesigns.co.uk/m/b-ltd/")]
+    sent.clear()
+    b.set("ready.2", "")
+    assert run() == "sent the offer email" and sent == [("offer", "", "")]  # no concept ready: emails never stop
+    sent.clear()
+    b.set("settings.free_offer", {"active": False})
+    assert not run().startswith("sent") and sent == []  # the offer switched off: concept emails only
+    b.set("settings.free_offer", {"active": True})
+    b.set("settings.concept_first", False)  # the old order: the offer email first
+    b.set("ready.2", "https://kineticwebdesigns.co.uk/m/b-ltd/")
+    run()
+    assert sent == [("offer", "", "")]
+
+
+def test_leads_waiting_for_a_concept_skip_the_offer_email(tmp_path):
+    from hq import agents
+    b = Brain(tmp_path / "b.db")
+    agents.queue_build(b, "email", "A Ltd", "7")
+    assert agents.being_built(b, 7) and not agents.being_built(b, 8)
+    agents.next_builds(b)  # now with a builder
+    assert agents.being_built(b, 7)
+
+
+def test_email_leads_stay_queued_for_the_builders_even_with_dms_waiting(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from hq import agents, outbox
+    b = Brain(tmp_path / "b.db")
+    monkeypatch.setattr(outbox, "limited_companies", lambda brain: set())
+    monkeypatch.setattr(outbox, "candidates", lambda s, ltd: [{"id": i, "name": f"E{i} Ltd"} for i in range(1, 6)])
+    monkeypatch.setattr(outbox, "sole_traders", lambda s, ltd: [{"id": 9, "name": "D Cuts"}])
+    for i in range(10, 14):
+        agents.queue_build(b, "dm", f"Dm {i}", str(i))
+    b.set("settings.email_builds_waiting", 3)
+    assert agents.top_up_builds(SimpleNamespace(brain=b, settings=None), waiting=4) == 3
+    assert [i["name"] for i in agents.next_builds(b)] == ["E1 Ltd", "E2 Ltd", "E3 Ltd", "Dm 10"]
+
+
+def test_concept_email_has_the_link_and_no_free_wording(monkeypatch):
+    import kinetic_sales as sales
+    from hq import outbox
+    tail = "Thanks,\nAlfred, Kinetic Web Designs\n\nDon't want emails from us? Reply STOP."
+    monkeypatch.setattr(sales, "outreach_draft", lambda s, a, ch: {
+        "body": f"Subject: x\n\nHi.\n\nWebsites start from £395, and you pay half when we start and half once complete.\n\n{tail}"})
+    p = {"id": 3, "name": "Clark Plumbing", "kind": "plumber", "town": "Leeds", "country": "GB", "rating": 4.8,
+         "reviews": 60, "website": "https://clarkplumbing.co.uk"}
+    link = "https://kineticwebdesigns.co.uk/m/clark-plumbing/"
+    subject, body = outbox.first_email(None, p, link)
+    assert link in body and "free" not in f"{subject}\n{body}".lower()
+    assert "Alfred, Kinetic Web Designs" in body and outbox.CHANGES_OFFER in body
+    assert outbox.rule_check(subject, body, link, True, name=p["name"]) == []
+
+
+def test_mockup_host_and_the_file_limit_guard(tmp_path):
+    from hq import agents, builds, outbox
+    b = Brain(tmp_path / "b.db")
+    assert outbox.mockup_host(b) == {"url": outbox.SITE, "project": "kinetic", "folder": str(outbox.LIVE)}
+    b.set("settings.mockup_host", {"url": "https://concepts.example/", "project": "kinetic-concepts", "folder": ""})
+    assert outbox.mockup_host(b)["project"] == "kinetic"  # half filled in: stays on the main site
+    b.set("settings.mockup_host", {"url": "https://concepts.example/", "project": "kinetic-concepts",
+                                   "folder": str(tmp_path / "site")})
+    host = outbox.mockup_host(b)
+    assert host["url"] == "https://concepts.example" and "kinetic-concepts" in builds.where(host)["deploy"]
+    page = tmp_path / "site" / "m" / "a-ltd"
+    page.mkdir(parents=True)
+    for i in range(outbox.MOCKUP_FILE_BUDGET + 1):
+        (page / f"{i}.jpg").write_text("x")
+    assert "adds 26 files" in builds.page_too_big(host, "https://concepts.example/m/a-ltd/")
+    assert builds.page_too_big(host, "https://other.example/m/a-ltd/") == ""
+    assert builds.site_full(host) == ""
+    old = agents.SITE_FILE_WARN
+    agents.SITE_FILE_WARN = 10
+    try:
+        assert "Cloudflare Pages refuses" in builds.site_full(host)
+    finally:
+        agents.SITE_FILE_WARN = old
