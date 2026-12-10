@@ -46,7 +46,7 @@ def test_time_slots_run_once_per_slot(tmp_path):
 
 def test_roster_has_nine_distinct_agents():
     keys = [a.key for a in roster()]
-    assert len(keys) == len(set(keys)) == 14 and {"warden", "designer", "payments", "client_care", "reviews"} <= set(keys) and all(a.run for a in roster())
+    assert len(keys) == len(set(keys)) == 15 and {"warden", "designer", "payments", "client_care", "reviews"} <= set(keys) and all(a.run for a in roster())
 
 
 def test_vera_holds_back_bad_emails():
@@ -1202,3 +1202,15 @@ def test_a_held_back_lead_is_not_queued_again(tmp_path):
     agents.queue_build(b, "email", "Teko", "4808")
     agents.build_done(b, "email:4808", "https://kineticwebdesigns.co.uk/m/teko-ph/")
     assert not b.get("skip.4808") and b.get("ready.4808")
+
+
+def test_emails_carry_the_200_revamp_care_plan_and_add_ons(tmp_path):
+    # owner, 10 Dec 2026: £200 revamp in their own currency, the care plan tiers so they stay, logo and Google profile extra
+    from hq import outbox
+    s = __import__("config").Settings()
+    us = outbox.revamp_offer(s, {"country": "US", "name": "D & J Electric"})
+    assert "$249 (£200)" in us and "(£20) a month for 1 page" in us and "(£30) a month for more than 5 pages" in us
+    assert "logo" in us and "Google Business Profile" in us and "Cancel any time" in us
+    uk = outbox.revamp_offer(s, {"country": "GB", "name": "Sauchiehall Barbers"})
+    assert "revamp your website for £200," in uk and "£25 a month for up to 5 pages" in uk
+    assert "free" not in (us + uk).lower()

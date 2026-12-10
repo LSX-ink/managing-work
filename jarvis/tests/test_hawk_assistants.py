@@ -290,4 +290,4 @@ def test_hawks_assistants_show_in_the_roster():
     hawk = next(a for a in agents.roster() if a.key == "scout")
     assert "his 3 assistants Kite, Falcon and Owl" in hawk.job and hawk.times == agents.SCOUT_TIMES
     assert ha.ASSISTANTS == ("Kite", "Falcon", "Owl") and all(n in hawk.job for n in ha.ASSISTANTS)
-    assert len(agents.roster()) == 14  # (13 + Wren) helpers of Hawk's, not agents of their own
+    assert len(agents.roster()) == 15  # (13 + Wren + Medic) helpers of Hawk's, not agents of their own
