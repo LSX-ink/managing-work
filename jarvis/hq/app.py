@@ -27,6 +27,8 @@ import memory  # noqa: E402
 from config import Settings  # noqa: E402
 from hq.agents import Ctx, roster  # noqa: E402
 from hq.brain import Brain  # noqa: E402
+from hq import watchdog  # noqa: E402
+import alerts  # noqa: E402
 
 PORT = int(os.getenv("KINETIC_HQ_PORT", "8341"))
 SETTINGS = Settings()
@@ -43,21 +45,31 @@ async def run_agent(ctx: Ctx, key: str, reason: str = "schedule") -> None:
     agent.running = True
     run_id = BRAIN.run_started(key)
     BRAIN.log(key, f"{agent.name} started ({reason})", "start")
+    limit = getattr(agent, "max_minutes", watchdog.DEFAULT_LIMIT)
     try:
-        result = await agent.run(ctx)
+        # 10 Dec 2026: Hawk's 10:30 run never finished and held HQ all morning, so every run has a time limit
+        result = await asyncio.wait_for(agent.run(ctx), timeout=limit * 60)
         BRAIN.run_finished(run_id, True, result)
         BRAIN.log(key, f"{agent.name}: {result}", "done")
     except Exception as e:  # one agent failing never stops the office
-        msg = f"{type(e).__name__}: {str(e)[:300]}"
+        if isinstance(e, asyncio.TimeoutError):
+            msg = f"took longer than {limit} minutes, so HQ stopped it; it runs again at its next time"
+        else:
+            msg = f"{type(e).__name__}: {str(e)[:300]}"
         BRAIN.run_finished(run_id, False, msg)
         BRAIN.log(key, f"{agent.name} hit a problem: {msg}", "error")
+        note = watchdog.after_failure(BRAIN, key, agent.name, msg)
+        if note:
+            asyncio.create_task(alerts.push(SETTINGS, note, "health"))
     finally:
         agent.running = False
 
 
 async def scheduler(ctx: Ctx) -> None:
     BRAIN.log("hq", "LSX HQ is open. Agents reporting for duty.", "win")
+    watchdog.close_stale_runs(BRAIN)
     while True:
+        BRAIN.set(watchdog.HEARTBEAT_KEY, time.time())  # the watchdog outside HQ reads this to spot a frozen office
         now = datetime.now()
         for key, agent in AGENTS.items():
             if not BRAIN.get(f"paused.{key}", False) and agent.due(BRAIN, now):
