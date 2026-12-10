@@ -2840,7 +2840,10 @@ _LAP_WATCH = re.compile(_NAME + r"(?:lap|split|lap time|take a lap|mark a lap)" 
 _LAP_REPORT = re.compile(_NAME + r"(?:what (?:were|are) (?:my |the )?(?:lap|split)(?: times)?s?|(?:read|tell me|give me) (?:out )?(?:my |the )?(?:lap|split)(?: times)?s?"
                          r"|what was (?:my |the )?(?P<which>fastest|quickest|best|slowest|worst|average|last) (?:lap|split)(?: time)?"
                          r"|(?:which|what) (?:was|is) (?:my |the )?(?P<which2>fastest|quickest|slowest) (?:lap|split))" + _END, re.I)
-_STOP_WATCH = re.compile(_NAME + r"(?:stop|end|finish|cancel|pause) " + _WATCH + _END, re.I)
+_STOP_WATCH = re.compile(_NAME + r"(?:stop|end|finish|cancel) " + _WATCH + _END, re.I)
+_PAUSE_WATCH = re.compile(_NAME + r"(?:pause|hold|freeze) " + _WATCH + _END, re.I)
+_RESUME_WATCH = re.compile(_NAME + r"(?:(?:resume|unpause|un-pause|continue|carry on with) " + _WATCH
+                           + r"|(?:start|put) " + _WATCH + r" (?:going )?again)" + _END, re.I)
 
 
 def _timer_answer(said: str, settings: Settings) -> str | None:
@@ -2850,6 +2853,10 @@ def _timer_answer(said: str, settings: Settings) -> str | None:
         return timers.check_stopwatch()
     if _STOP_WATCH.match(said):
         return timers.stop_stopwatch()
+    if _PAUSE_WATCH.match(said):
+        return timers.pause_stopwatch()
+    if _RESUME_WATCH.match(said):
+        return timers.resume_stopwatch()
     if _LAP_WATCH.match(said):
         return timers.lap_stopwatch()
     if m := _LAP_REPORT.match(said):
@@ -3734,7 +3741,7 @@ _HELP_EXAMPLES = {
     "timer": 'Say "set a timer for 10 minutes", or give it a name like "set a pasta timer for 10 minutes". Then "how long left on the pasta timer?", "add 5 minutes to the pasta timer" or "cancel the timer".',
     "alarm": 'Say "set an alarm for 7 am", "wake me up at half past 6 tomorrow" or "set an alarm for 6 every weekday". Then "when is my alarm?" or "cancel my alarm".',
     "reminder": 'Say "remind me in 20 minutes to check the oven", "remind me at 7 pm to call Mum" or "remind me on Friday at 9 am to pay rent". Then "what reminders do I have?" or "cancel the reminder about the bins".',
-    "stopwatch": 'Say "start a stopwatch", then "lap", "how long has the stopwatch been running?" and "stop the stopwatch".',
+    "stopwatch": 'Say "start a stopwatch", then "lap", "how long has the stopwatch been running?", "pause the stopwatch", "resume the stopwatch", "what were my lap times?" and "stop the stopwatch".',
     "countdown": 'Say "count down to my holiday on the 20th of December", then "how many days until my holiday?", "how many sleeps until my holiday?" or "what countdowns have I got?".',
     "shopping": 'Say "add milk and eggs to the shopping list", "take eggs off the shopping list", "is milk on the shopping list?" or "what\'s on the shopping list?".',
     "todo": 'Say "add call the bank to my to-do list", "what\'s on my to-do list?", "what should I do next?" or "tick off call the bank".',

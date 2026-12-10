@@ -236,16 +236,41 @@ def start_stopwatch(now: float | None = None) -> str:
     return "Stopwatch restarted." if restarted else "Stopwatch started."
 
 
+def _elapsed(now: float | None = None) -> float:
+    """Stopwatch time so far; it stands still while paused."""
+    end = stopwatch.get("paused_at") or (time.monotonic() if now is None else now)
+    return end - stopwatch["start"]
+
+
 def check_stopwatch(now: float | None = None) -> str:
     if not stopwatch:
         return "There's no stopwatch running."
-    return f"{spoken((time.monotonic() if now is None else now) - stopwatch['start'])} on the stopwatch."
+    return f"{spoken(_elapsed(now))} on the stopwatch." + (" It's paused." if stopwatch.get("paused_at") else "")
+
+
+def pause_stopwatch(now: float | None = None) -> str:
+    """'Pause the stopwatch': the time stops counting but is kept, unlike 'stop the stopwatch'."""
+    if not stopwatch:
+        return "There's no stopwatch running."
+    if stopwatch.get("paused_at"):
+        return f"The stopwatch is already paused at {spoken(_elapsed(now))}."
+    stopwatch["paused_at"] = time.monotonic() if now is None else now
+    return f"Stopwatch paused at {spoken(_elapsed(now))}. Say \"resume the stopwatch\" to carry on."
+
+
+def resume_stopwatch(now: float | None = None) -> str:
+    if not stopwatch:
+        return "There's no stopwatch running."
+    if not stopwatch.get("paused_at"):
+        return f"The stopwatch isn't paused. It's on {spoken(_elapsed(now))}."
+    stopwatch["start"] += (time.monotonic() if now is None else now) - stopwatch.pop("paused_at")
+    return f"Stopwatch running again from {spoken(_elapsed(now))}."
 
 
 def lap_stopwatch(now: float | None = None) -> str:
     if not stopwatch:
         return "There's no stopwatch running."
-    total = (time.monotonic() if now is None else now) - stopwatch["start"]
+    total = _elapsed(now)
     lap = total - sum(stopwatch["laps"])
     stopwatch["laps"].append(lap)
     return f"Lap {len(stopwatch['laps'])}: {spoken(lap)}."
@@ -254,7 +279,7 @@ def lap_stopwatch(now: float | None = None) -> str:
 def stop_stopwatch(now: float | None = None) -> str:
     if not stopwatch:
         return "There's no stopwatch running."
-    total = (time.monotonic() if now is None else now) - stopwatch["start"]
+    total = _elapsed(now)
     laps = len(stopwatch["laps"])
     last_laps[:] = stopwatch["laps"]
     stopwatch.clear()
