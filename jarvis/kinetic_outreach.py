@@ -396,14 +396,16 @@ def follow_up_draft(settings: Settings, args: dict) -> dict:
                               world.currency_of(country))
     terms = world.payment_terms(pr["deposit_percent"])
     price = ((f"A Shopify store redesign is {start}, and you pay {terms}. You keep paying Shopify directly for your "
-              "plan." if store else f"Websites start from {start}, and you pay {terms}.")
+              "plan." if store else kinetic_sales.revamp_line(country, terms) if channel == "email"  # owner, 10 Dec 2026
+              else f"Websites start from {start}, and you pay {terms}.")
              if args.get("price", True) else "")
     if last:  # the second and last follow-up: a short last-chance note, no price
         nudge = f"One last note from me about {name}'s website, and then I'll leave you in peace."
         offer = (f"The free {'store makeover' if store else 'home page mock-up'} I made for you is still yours if "
                  "you'd like it: just reply \"yes\" and I'll send it again." if args.get("mockup", True) else
                  "If you'd ever like a few free ideas for it, just reply \"yes\".")
-        price = ""
+        if channel != "email":  # owner, 10 Dec 2026: "even in your follow-ups add that 200£" - last emails keep it
+            price = ""
         bow_out = "If I don't hear back, I'll take it that now isn't the right time, and I won't message again."
     elif row.get("messages", 0) >= 2:  # the 2nd and 3rd follow-ups: a different opening each time
         nudge = (f"I'm checking in once more about {name}'s website, in case my earlier {first}s got buried."

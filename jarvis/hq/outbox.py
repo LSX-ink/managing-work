@@ -830,6 +830,15 @@ def first_email(settings, p: dict, link: str, brain=None) -> tuple[str, str]:
     name = _base_name(p)
     praise, gap = praise_and_gap(p, brain)
     price = re.search(r"(Websites start from [^\n]+?\.|A Shopify store redesign is [^\n]+)", old)
+    if price and price.group(1).startswith("Websites"):  # owner, 10 Dec 2026: emails quote a £200 revamp, local currency
+        import kinetic_sales
+        import kinetic_world as world
+        try:
+            terms = world.payment_terms(kinetic_sales.prices(settings)["deposit_percent"])
+        except Exception:
+            terms = world.payment_terms()
+        country = world.country_code(p.get("country")) or world.HOME
+        price = re.match(r"(.+)", kinetic_sales.revamp_line(country, terms))
     tail = old[old.index("Thanks,"):] if "Thanks," in old else ""
     rating, reviews = p.get("rating"), int(p.get("reviews") or 0)
     # owner, 9 Dec 2026: every first email carries its concept again, and none of our new wording says "free"
@@ -984,7 +993,7 @@ async def ai_check(ctx, p: dict, subject: str, body: str) -> tuple[bool, str]:
               "Check this cold email before it is sent to a real small business. Approve only if ALL are true: "
               "it is addressed to the right business; every claim about their website is plausible from the facts; "
               "it is polite, professional, honest and specific; British English; no made-up facts, prices or "
-              "promises beyond: websites from £395 (or the local equivalent), half when we start building and half "
+              "promises beyond: a full revamp of their website for £200 (or the local equivalent, e.g. about $249 (£200); owner, 10 Dec 2026, real), add-ons for what their site lacks at set prices (a logo £150 and Google Business Profile setup £150, neither included in the revamp, online booking £200, an extra page £120, or local equivalents; real), websites from £395 (or the local equivalent), half when we start building and half "
               "once complete (a Shopify store redesign is from £595 or the local equivalent), a free home page mock-up we really made for them (its link is in the facts as free_mockup_we_made), 'see your design before you pay anything', anything about their current website taken from site_check (our automated check of it, which is real), the offer to look after a website they already have (monthly changes to the wording, design and pictures for £20 a month for a single page, £25 for up to 5 pages, £30 for more than 5 pages: our real hosting-and-care plans, owner 15-16 Nov 2026), the rebuild offer (owner, 3 Dec 2026, real: we rebuild the website of a business that has a weak one as part of our monthly care plan, £20 a month for one page, £25 for up to 5 pages, £30 for more, picked at checkout, no contract, cancel any time, with a free preview first; when the facts say free_offer is true, the email offers this instead of a mock-up and the website price, and needs no mock-up link), the care plan line 'business websites starting at £25 a month' (our real plan for a website of up to 5 pages), our free-offer form at kineticwebdesigns.co.uk/free/ (real, owner 30 Nov 2026), a 'What we do' line describing our websites, online shops, Shopify stores and monthly care plans, the bold line saying that if they join our website maintenance plan and it's not for them they can cancel any time, and that we believe we can build a long-lasting relationship (owner, 30 Nov 2026, real; ** marks bold text), the opt-out line 'Don't want emails from us? Reply STOP.' (real), that we make the changes a business asks for within 2 hours of them emailing us, send them a preview first, and only put the changes live once they're happy (owner, 30 Nov 2026, real), when the facts include incorporated (the date Companies House registered the company, real), wishing them well on just starting their business, an invitation to follow "
               "Kinetic Web Designs on Instagram (instagram.com/kineticwebdesigns, our real account); it is signed by "
               "Alfred; it has an opt-out line. (30 Nov 2026: everything in the list above is ALLOWED, not required: never hold an email because one of those things is missing. What is required is only the right business, honest claims, signed by Alfred and an opt-out line.) Our own phone number and website in the signature are real (8 Nov 2026: "

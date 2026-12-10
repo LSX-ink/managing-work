@@ -169,6 +169,32 @@ SERVICES = {
 
 # ---- prices and details ------------------------------------------------------------
 
+# Owner, 10 Dec 2026: "our emails we charge 200 for a website revamp", "even in your follow-ups", "depending which
+# country ... their currency worth 200£". Outreach emails quote this for revamping the business's existing website.
+REVAMP_PRICE = 200
+
+
+def revamp_line(country: str, terms: str) -> str:
+    """'A full revamp of your website is about $249 (£200), and you pay half when we start building, ...'"""
+    cur = world.currency_of(country)
+    # owner, 10 Dec 2026: "and you offer membership so that they stay" - the care plan after the revamp
+    return (f"A full revamp of your website is {world.local_price(REVAMP_PRICE, cur)}, and you pay {terms}. After that, "
+            "we take care of your website for you on our care plan: hosting, maintenance and any changes you need, made "
+            f"within 2 hours. It's {world.local_price(20, cur)} a month for a one-page site, {world.local_price(25, cur)} "
+            f"for up to 5 pages and {world.local_price(30, cur)} for more. No contract, cancel any time. "
+            + addons_line(cur))
+
+
+def addons_line(cur: str) -> str:
+    """Owner, 10 Dec 2026: "the things their website lacks we still offer, the charge for the add-ons"."""
+    a = DEFAULT_PRICES["addons"]
+    # owner, 10 Dec 2026: "the revamp doesn't include logo or Google account"
+    return (f"The revamp doesn't include a logo or setting up your Google Business Profile, but we can add those, and "
+            f"anything else your website is missing, at a set price: a logo {world.local_price(a['logo']['price'], cur)}, "
+            f"Google Business Profile setup {world.local_price(a['seo']['price'], cur)}, online booking "
+            f"{world.local_price(a['booking']['price'], cur)} or an extra page {world.local_price(a['extra_page']['price'], cur)}.")
+
+
 def prices(settings: Settings) -> dict:
     saved = st.load(settings, st.PRICES, {})
     out = json.loads(json.dumps(DEFAULT_PRICES))

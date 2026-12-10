@@ -641,7 +641,7 @@ async def designer(ctx: Ctx) -> str:
         await alerts.push(ctx.settings, "Iris: " + lead_report(b), "lead")
         b.log("designer", lead_report(b), "info")
     if BARK_STOPPED:  # owner, 2 Dec 2026: "leave bark as it has terrible reviews"
-        return "Bark stopped (owner, 2 Dec): profile only, no scans and no credits. " + build_line(b)
+        return "Building mock-ups for the daily emails (Bark left 10 Dec). " + build_line(b)
     last = b.get("bark.last") or {}
     if not last:
         return "waiting to start: Bark sign-in on Claude's Chrome tab. " + build_line(b)
@@ -659,7 +659,9 @@ async def designer(ctx: Ctx) -> str:
 
 # Owner, 30 Nov 2026: "give Iris 3 assistant builders so 4 mock-ups are built at once. Bark and lead-site mock-ups
 # first, then email leads, then Instagram DM leads." Leads wait in one queue; the builder run takes the top 4.
-BUILDERS = ("Iris", "Ivy", "Isla", "Indie")  # Iris leads; Ivy, Isla and Indie are her assistant builders
+# Owner, 10 Dec 2026: Bark is left; its scanner Wynn joins the builders (5 mock-ups at once) so every daily email
+# gets its own mock-up.
+BUILDERS = ("Iris", "Ivy", "Isla", "Indie", "Wynn")  # Iris leads; Ivy, Isla, Indie and Wynn are her assistant builders
 BUILD_ORDER = {"draft": -1, "bark": 0, "lead_site": 0, "email": 1, "dm": 2}  # draft: a business that said yes (hq.drafts)
 
 
@@ -1689,8 +1691,8 @@ def roster() -> list[Agent]:
               times=("07:55",), run=ceo),
         Agent("scout", "Hawk", "Lead Hunter", "🦅", "#4cc9f0",
               "Finds fresh businesses with weak or no websites, UK and worldwide, two cities a run when the Google "
-              "limit allows. With his 3 assistants Kite, Falcon and Owl working alongside him: Kite digs out email "
-              "addresses for Vera, Falcon audits websites four at a time for the free rebuild offer, and Owl checks "
+              "limit allows. With his 4 assistants Kite, Vale, Falcon and Owl working alongside him: Kite and Vale "
+              "dig out email addresses for Vera, Falcon audits websites four at a time for the free rebuild offer, and Owl checks "
               "Instagram accounts are active before they go on the DM list.",
               # 4 Nov 2026: four runs a day ran Vera out of leads by 1pm; now every hour of the working day
               times=SCOUT_TIMES, max_minutes=45, run=scout),
@@ -1707,10 +1709,10 @@ def roster() -> list[Agent]:
         Agent("warden", "Vera", "Quality Control", "🔍", "#a78bfa",
               "Double-checks every email (house rules plus a strict AI editor) and sends the ones that pass, within safe daily limits.",
               every=15, hours=(9, 18), max_minutes=45, run=warden),
-        Agent("designer", "Iris", "Bark Assistant", "🎨", "#f4a261",
-              "Scans Bark and the lead sites, replies with a mock-up, tells expired or hired leads about our care plan. "
-              "With her 3 assistant builders (Ivy, Isla, Indie) she builds 4 mock-ups at once: Bark and lead sites "
-              "first, then email leads, then Instagram DMs.",
+        Agent("designer", "Iris", "Concept Builder", "🎨", "#f4a261",
+              "Builds each business its own mock-up before Vera emails it, and on weekends for businesses already "
+              "emailed without one. With her 4 assistant builders (Ivy, Isla, Indie, Wynn) she builds 5 mock-ups at "
+              "once: yes-drafts first, then email leads, then Instagram DMs. (Bark left 10 Dec.)",
               every=60, hours=(8, 20), run=designer),
         Agent("payments", "Penny", "Payments", "💷", "#22c55e",
               "Watches card payments: deposit paid, start the project; finished, send the final payment link.",

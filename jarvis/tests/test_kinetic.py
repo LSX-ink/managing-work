@@ -585,7 +585,7 @@ def test_four_follow_ups_at_3_7_14_and_21_days_then_stop(s):
     next(r for r in rows if r["name"] == "Joe's Barbers")["contacted"] = ago(7)
     st.save(s, st.OUTREACH, rows)
     second = track(s, action="follow_up", business="Joe's Barbers").card["text"]
-    assert "checking in once more" in second and "Websites start from" in second
+    assert "checking in once more" in second and "A full revamp of your website is £200" in second
     assert "That's follow-up 2 of 4" in days_on(7, "dm")
     assert "Nobody is due a follow-up" in track(s, action="follow_ups")
     rows = st.rows_of(s, st.OUTREACH)

@@ -590,14 +590,14 @@ def test_iris_builds_four_at_once_bark_first(tmp_path):
         assert agents.queue_build(b, src, name)
     assert not agents.queue_build(b, "bark", "gilmour glass")  # already queued
     first = agents.next_builds(b)
-    assert [i["name"] for i in first] == ["Gilmour Glass", "Upwork job 1", "Eve Plumbing", "Ed Roofing"]
+    assert [i["name"] for i in first] == ["Gilmour Glass", "Upwork job 1", "Eve Plumbing", "Ed Roofing", "Dee Barbers"]
     assert [i["builder"] for i in first] == list(agents.BUILDERS)
-    assert agents.next_builds(b) == []  # all 4 builders busy
+    assert agents.next_builds(b) == []  # all 5 builders busy
     agents.build_done(b, first[0]["key"], "https://kineticwebdesigns.co.uk/m/gilmour-glass/")
     nxt = agents.next_builds(b)
-    assert [(i["name"], i["builder"]) for i in nxt] == [("Dee Barbers", "Iris")]
+    assert [(i["name"], i["builder"]) for i in nxt] == [("Dan Cuts", "Iris")]
     assert not agents.queue_build(b, "bark", "Gilmour Glass")  # built already
-    assert "Waiting: 1 DM" in agents.build_line(b)
+    assert "Waiting: nothing" in agents.build_line(b)  # 5 builders: Wynn joined from Bark (10 Dec 2026)
 
 
 def test_builders_top_up_email_then_dm(tmp_path, monkeypatch):
@@ -1085,7 +1085,7 @@ def test_email_leads_stay_queued_for_the_builders_even_with_dms_waiting(tmp_path
         agents.queue_build(b, "dm", f"Dm {i}", str(i))
     b.set("settings.email_builds_waiting", 3)
     assert agents.top_up_builds(SimpleNamespace(brain=b, settings=None), waiting=4) == 3
-    assert [i["name"] for i in agents.next_builds(b)] == ["E1 Ltd", "E2 Ltd", "E3 Ltd", "Dm 10"]
+    assert [i["name"] for i in agents.next_builds(b)] == ["E1 Ltd", "E2 Ltd", "E3 Ltd", "Dm 10", "Dm 11"]
 
 
 def test_concept_email_has_the_link_and_no_free_wording(monkeypatch):
@@ -1101,6 +1101,15 @@ def test_concept_email_has_the_link_and_no_free_wording(monkeypatch):
     assert link in body and "free" not in f"{subject}\n{body}".lower()
     assert "Alfred, Kinetic Web Designs" in body and outbox.CHANGES_OFFER in body
     assert outbox.rule_check(subject, body, link, True, name=p["name"]) == []
+    assert "a full revamp of your website is £200" in body and "£20 a month for a one-page site" in body
+    assert "doesn't include a logo or setting up your Google Business Profile" in body
+
+
+def test_revamp_price_is_in_their_own_currency():
+    import kinetic_sales as sales
+    line = sales.revamp_line("US", "half now, half later")
+    assert "about $249 (£200)" in line and "about $25 (£20) a month" in line and "logo about $" in line
+    assert sales.revamp_line("GB", "x").startswith("A full revamp of your website is £200,")
 
 
 def test_mockup_host_and_the_file_limit_guard(tmp_path):

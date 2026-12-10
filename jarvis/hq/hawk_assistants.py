@@ -32,9 +32,11 @@ from urllib.parse import urljoin, urlparse
 import kinetic_find as kf
 from hq import outbox
 
-ASSISTANTS = ("Kite", "Falcon", "Owl")  # Hawk leads; Kite, Falcon and Owl are his assistant hunters
-PER_RUN = {"kite": 8, "falcon": 12, "owl": 4}     # leads each one works on a run (settings.<name>_per_run)
-MAX_PER_RUN = {"kite": 25, "falcon": 40, "owl": 12}
+# Owner, 10 Dec 2026: Bark is left; its scanner Vale joins Hawk as a second Email Digger beside Kite (same digging,
+# different leads: each lead is marked tried before it's dug, so the two never dig the same site).
+ASSISTANTS = ("Kite", "Vale", "Falcon", "Owl")  # Hawk leads; Kite, Vale, Falcon and Owl are his assistant hunters
+PER_RUN = {"kite": 8, "vale": 8, "falcon": 12, "owl": 4}     # leads each one works on a run (settings.<name>_per_run)
+MAX_PER_RUN = {"kite": 25, "vale": 25, "falcon": 40, "owl": 12}
 FALCON_AT_ONCE = 4         # websites Falcon audits at the same time
 AUDIT_SECONDS = 45         # the same limit Vera gives an audit
 KITE_PAGES = 7             # pages Kite reads per lead, Facebook included
@@ -303,7 +305,7 @@ async def run_all(ctx) -> list[str]:
     """Each assistant that's switched on, all at once. Returns their lines for Hawk's report; each also logs its own."""
     b = ctx.brain
     jobs = [(name, fn, per_run(b, name.lower())) for name, fn in
-            (("Kite", kite), ("Falcon", falcon), ("Owl", owl)) if enabled(b, name.lower())]
+            (("Kite", kite), ("Vale", kite), ("Falcon", falcon), ("Owl", owl)) if enabled(b, name.lower())]
     jobs = [(name, fn, n) for name, fn, n in jobs if n > 0]
     results = await asyncio.gather(*(fn(ctx, n) for _, fn, n in jobs), return_exceptions=True)
     lines = []
@@ -319,13 +321,13 @@ async def run_all(ctx) -> list[str]:
 
 
 def wins(name: str, r: dict) -> bool:
-    return bool(r.get({"Kite": "found", "Falcon": "weak", "Owl": "active"}[name]))
+    return bool(r.get({"Kite": "found", "Vale": "found", "Falcon": "weak", "Owl": "active"}[name]))
 
 
 def line(name: str, r: dict) -> str:
-    if name == "Kite":
+    if name in ("Kite", "Vale"):
         who = f": {', '.join(r['names'][:4])}" if r.get("names") else ""
-        return f"Kite found {r['found']} email{'s' if r['found'] != 1 else ''} for Vera (dug {r['looked']} websites){who}"
+        return f"{name} found {r['found']} email{'s' if r['found'] != 1 else ''} for Vera (dug {r['looked']} websites){who}"
     if name == "Falcon":
         return (f"Falcon audited {r['audited']} website{'s' if r['audited'] != 1 else ''}: {r['weak']} weak enough "
                 f"for the free rebuild offer" + (f", {r['failed']} wouldn't load" if r.get("failed") else ""))
