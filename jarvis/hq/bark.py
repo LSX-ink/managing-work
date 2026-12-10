@@ -3,9 +3,9 @@ minutes for new ones if real pays good start communication"). Iris and two scann
 in the owner's Chrome and score it 0-10 through three lenses:
 - Iris, fit: something we sell (website, shop, Shopify, logo) with a budget that reaches our prices
 - Wynn, real: verified phone, a clear brief in their own words, a real business, no scam or job-hunting signs
-- Vale, will they hire: budget, "ready/likely to hire", go-live soon, 0-2 pro replies, posted in the last 48 hours
+- Vale, will they hire: budget, "ready/likely to hire", go-live soon, 0-2 pro replies, posted in the last 24 hours
 A lead only counts as best of the best when all three score it 7 or more. Each one goes to the owner's phone with a
-ready reply. Only leads from the last 48 hours are looked at, and each lead once.
+ready reply. Only leads from the last 24 hours are looked at, and each lead once.
 
 python -m hq.bark seen ID            "new" (and remembers it) or "seen"
 python -m hq.bark best NAME CREDITS "<what>" SCORES   records a 7+/7+/7+ lead and alerts the owner's phone

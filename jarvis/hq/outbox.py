@@ -516,9 +516,34 @@ async def premium_mockup(ctx, p: dict) -> str:
     return r["link"]
 
 
-def deploy_site() -> None:
-    r = subprocess.run(["npx.cmd", "--yes", "wrangler@4.156.2", "pages", "deploy", ".", "--cwd", str(LIVE), "--project-name",
-                        "kinetic", "--branch", "main", "--commit-dirty=true"], capture_output=True, text=True, encoding="utf-8", errors="replace",
+# ---- where mock-ups are hosted (owner, 9 Dec 2026) ----------------------------------------------------------------
+# Every mock-up used to go into the main website's folder (kinetic-live/m/<slug>/) and the WHOLE folder was uploaded to
+# the "kinetic" Cloudflare Pages project. Pages refuses an upload of more than 20,000 files, so on 16 Nov 2026 the
+# uploads (and with them the builds) stopped. settings.mockup_host can point new mock-ups at a second, mock-ups-only
+# Pages project instead: {"url": "https://<its address>", "project": "<its Pages project name>",
+# "folder": "<its folder on the PC>"}. Pages already online keep working at their old links.
+MOCKUP_FILE_BUDGET = 25  # files one mock-up may add: index.html (CSS and JS inside), its photos and a logo
+
+
+def mockup_host(brain=None) -> dict:
+    """Where new mock-ups go: url (the /m/<slug>/ links start with it), project (Cloudflare Pages) and folder (on the
+    PC). The main website unless settings.mockup_host names a second site and all three parts are filled in."""
+    host = {"url": SITE, "project": "kinetic", "folder": str(LIVE)}
+    other = (brain.get("settings.mockup_host") if brain is not None else None) or {}
+    if isinstance(other, dict) and all(str(other.get(k) or "").strip() for k in host):
+        host = {k: str(other[k]).strip() for k in host}
+        host["url"] = host["url"].rstrip("/")
+    return host
+
+
+def deploy_command(host: dict) -> list[str]:
+    return ["npx.cmd", "--yes", "wrangler@4.156.2", "pages", "deploy", ".", "--cwd", host["folder"], "--project-name",
+            host["project"], "--branch", "main", "--commit-dirty=true"]
+
+
+def deploy_site(host: dict | None = None) -> None:
+    host = host or mockup_host()
+    r = subprocess.run(deploy_command(host), capture_output=True, text=True, encoding="utf-8", errors="replace",
                        timeout=300)
     if r.returncode != 0:
         raise RuntimeError("couldn't put the mock-up online: " + (r.stderr or r.stdout)[-200:])
@@ -798,7 +823,7 @@ MOCKUP_NOTE = f"This is only a mock-up. Please visit {SITE.replace('https://', '
 
 def first_email(settings, p: dict, link: str, brain=None) -> tuple[str, str]:
     """Vera's first email, written like the DM: about them first, their one problem (or, for a busy shop, what a
-    site saves them), the free concept link, the price and terms, then an easy yes. Price, sign-off, contact
+    site saves them), the concept link, the price and terms, then an easy yes. Price, sign-off, contact
     details and opt-out come from the sales draft, so the country rules still apply."""
     d = sales.outreach_draft(settings, {"client": p["id"]}, "email")
     _, old = split_subject(d["body"])
@@ -807,8 +832,9 @@ def first_email(settings, p: dict, link: str, brain=None) -> tuple[str, str]:
     price = re.search(r"(Websites start from [^\n]+?\.|A Shopify store redesign is [^\n]+)", old)
     tail = old[old.index("Thanks,"):] if "Thanks," in old else ""
     rating, reviews = p.get("rating"), int(p.get("reviews") or 0)
-    subject = (f"A free website idea for {name} ({float(rating):.1f}★ on Google)" if rating and reviews >= 25
-               else f"A free website idea for {name}")
+    # owner, 9 Dec 2026: every first email carries its concept again, and none of our new wording says "free"
+    subject = (f"A website idea for {name} ({float(rating):.1f}★ on Google)" if rating and reviews >= 25
+               else f"A website idea for {name}")
     ask = ("Would it help if I showed you how online booking with deposits would work for you? Just reply 'yes' "
            "and I'll send it over." if busy(p) and books(p) else
            "Just reply 'yes' if you'd like to talk it through, it only takes 10 minutes.")
@@ -817,7 +843,7 @@ def first_email(settings, p: dict, link: str, brain=None) -> tuple[str, str]:
     hello = (f"I saw you've just started {name}, and wanted to wish you all the best with it."
              if new_company(p) and reviews < 25 else f"I came across you on Google, and {praise}")
     body = (f"Hi {name} team,\n\n{hello}\n\n{gap}\n\n"
-            "So I put together a free concept of what your website could look like, using your own photos and "
+            "So I put together a concept of what your website could look like, using your own photos and "
             f"reviews. You can open it on your phone here: {link}\n\n{MOCKUP_NOTE}\n\n{st.PREVIEW}\n\n"
             + (f"If you like it, {price.group(1)[0].lower() + price.group(1)[1:]} If not, no problem at all.\n\n" if price else "")
             + f"{ask}\n\n{tail}")
