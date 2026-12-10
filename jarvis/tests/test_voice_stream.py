@@ -1560,3 +1560,24 @@ def test_lap_times_fastest_and_average_by_voice():
     assert instant_answer("what was my average lap", en) == "Your average lap was 13.3 seconds, over 2 laps."
     timers.stopwatch.clear()
     timers.last_laps.clear()
+
+
+def test_pause_and_resume_the_stopwatch_by_voice():
+    import timers
+    from brain import instant_answer
+    en = Settings(speech_lang="en-GB")
+    timers.stopwatch.clear()
+    assert instant_answer("pause the stopwatch", en) == "There's no stopwatch running."
+    instant_answer("start a stopwatch", en)
+    timers.stopwatch["start"] -= 90
+    assert instant_answer("Alfred, pause the stopwatch", en) == \
+        'Stopwatch paused at 1 minute 30 seconds. Say "resume the stopwatch" to carry on.'
+    timers.stopwatch["start"] -= 600  # ten minutes pass while paused...
+    timers.stopwatch["paused_at"] -= 600  # ...which don't count
+    assert instant_answer("what's the stopwatch at", en) == "1 minute 30 seconds on the stopwatch. It's paused."
+    assert instant_answer("hold the stopwatch", en) == "The stopwatch is already paused at 1 minute 30 seconds."
+    assert instant_answer("start the stopwatch again", en) == "Stopwatch running again from 1 minute 30 seconds."
+    assert "paused_at" not in timers.stopwatch
+    assert instant_answer("resume the stopwatch", en) == "The stopwatch isn't paused. It's on 1 minute 30 seconds."
+    assert instant_answer("stop the stopwatch", en) == "Stopped at 1 minute 30 seconds."
+    assert not timers.stopwatch
