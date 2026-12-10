@@ -834,9 +834,10 @@ def revamp_offer(settings, p: dict | None) -> str:
     p = p or {}
     cur = world.currency_of(p.get("country") or world.HOME)
     lp = lambda gbp: world.local_price(gbp, cur)  # noqa: E731
-    terms = world.payment_terms(sales.prices(settings)["deposit_percent"])
+    pr = sales.prices(settings) if settings is not None else sales.DEFAULT_PRICES
+    terms = world.payment_terms(pr["deposit_percent"])
     tiers = ", ".join(f"{lp(g)} a month for {t}" for t, g in CARE_TIERS)
-    add = sales.prices(settings)["addons"]
+    add = pr["addons"]
     extra = (f"The revamp doesn't include a logo or your Google Business Profile: we can add a new logo for "
              f"{lp(add['logo']['price'])} and set up your Google Business Profile for {lp(add['seo']['price'])}"
              + (f", and online booking for {lp(add['booking']['price'])}" if books(p) else "") + ".")
@@ -880,7 +881,7 @@ def follow_up_email(settings, name: str, link: str, updated: bool = False) -> tu
     if d.get("stop"):
         return None
     subject, body = split_subject(d["body"])
-    p = st.find_prospect(st.rows_of(settings, st.PROSPECTS), name) or {}
+    p = (st.find_prospect(st.rows_of(settings, st.PROSPECTS), name) or {}) if settings is not None else {}
     offer = revamp_offer(settings, p)
     if PRICE_SENTENCE.search(body):
         body = PRICE_SENTENCE.sub(lambda _m: offer, body, count=1)
