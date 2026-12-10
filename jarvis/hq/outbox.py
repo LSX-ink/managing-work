@@ -821,6 +821,30 @@ def possessive(text: str, name: str) -> str:
 MOCKUP_NOTE = f"This is only a mock-up. Please visit {SITE.replace('https://', '')} to see what we do."
 
 
+# Owner, 10 Dec 2026: "we charge 200 for a website revamp", in the country's own currency, "even in your follow-ups";
+# then the membership so they stay: we take care of their website, "maintenance and everything that requires
+# changes", 1 page / up to 5 / more than 5 pages; and what their site lacks we still offer, charged as add-ons.
+REVAMP_GBP = 200
+CARE_TIERS = (("1 page", 20), ("up to 5 pages", 25), ("more than 5 pages", 30))
+PRICE_SENTENCE = re.compile(r"(Websites start from [^\n]+?\.|A Shopify store redesign is [^\n]+?plan\.)")
+
+
+def revamp_offer(settings, p: dict | None) -> str:
+    """The price paragraph for Vera's emails: the £200 revamp, the care plan tiers and add-ons for what's missing."""
+    p = p or {}
+    cur = world.currency_of(p.get("country") or world.HOME)
+    lp = lambda gbp: world.local_price(gbp, cur)  # noqa: E731
+    terms = world.payment_terms(sales.prices(settings)["deposit_percent"])
+    tiers = ", ".join(f"{lp(g)} a month for {t}" for t, g in CARE_TIERS)
+    add = sales.prices(settings)["addons"]
+    extra = (f"The revamp doesn't include a logo or your Google Business Profile: we can add a new logo for "
+             f"{lp(add['logo']['price'])} and set up your Google Business Profile for {lp(add['seo']['price'])}"
+             + (f", and online booking for {lp(add['booking']['price'])}" if books(p) else "") + ".")
+    return (f"If you like it, we'll revamp your website for {lp(REVAMP_GBP)}, and you pay {terms}. After that, our "
+            f"care plan takes care of your website, maintenance and every change you need, made within 2 hours "
+            f"with a preview first: {tiers}. Cancel any time. {extra}")
+
+
 def first_email(settings, p: dict, link: str, brain=None) -> tuple[str, str]:
     """Vera's first email, written like the DM: about them first, their one problem (or, for a busy shop, what a
     site saves them), the concept link, the price and terms, then an easy yes. Price, sign-off, contact
@@ -845,7 +869,7 @@ def first_email(settings, p: dict, link: str, brain=None) -> tuple[str, str]:
     body = (f"Hi {name} team,\n\n{hello}\n\n{gap}\n\n"
             "So I put together a concept of what your website could look like, using your own photos and "
             f"reviews. You can open it on your phone here: {link}\n\n{MOCKUP_NOTE}\n\n{st.PREVIEW}\n\n"
-            + (f"If you like it, {price.group(1)[0].lower() + price.group(1)[1:]} If not, no problem at all.\n\n" if price else "")
+            + f"{revamp_offer(settings, p)} If not, no problem at all.\n\n"
             + f"{ask}\n\n{tail}")
     return possessive(subject, name), possessive(with_follow_us(body), name)
 
@@ -856,6 +880,15 @@ def follow_up_email(settings, name: str, link: str, updated: bool = False) -> tu
     if d.get("stop"):
         return None
     subject, body = split_subject(d["body"])
+    p = st.find_prospect(st.rows_of(settings, st.PROSPECTS), name) or {}
+    offer = revamp_offer(settings, p)
+    if PRICE_SENTENCE.search(body):
+        body = PRICE_SENTENCE.sub(lambda _m: offer, body, count=1)
+    else:  # the last follow-up has no price line of its own: the offer goes in before the sign-off
+        parts = body.split("\n\n")
+        at = next((i for i, x in enumerate(parts) if x.startswith(("Thanks", "Best", "Kind regards"))), len(parts))
+        parts.insert(at, offer)
+        body = "\n\n".join(parts)
     if link and updated:
         parts = body.split("\n\n")
         parts.insert(2, f"Since my last email I've made you a new, updated design for {name}, free and with no "
@@ -984,7 +1017,7 @@ async def ai_check(ctx, p: dict, subject: str, body: str) -> tuple[bool, str]:
               "Check this cold email before it is sent to a real small business. Approve only if ALL are true: "
               "it is addressed to the right business; every claim about their website is plausible from the facts; "
               "it is polite, professional, honest and specific; British English; no made-up facts, prices or "
-              "promises beyond: websites from £395 (or the local equivalent), half when we start building and half "
+              "promises beyond: a website revamp for £200 (or the local equivalent, owner 10 Dec 2026, real), care plans of £20 a month for 1 page, £25 for up to 5 pages and £30 for more than 5 pages covering maintenance and every change (real), add-ons such as online booking £200, Google Business Profile setup £150 and logo design £150 (real, or local equivalents), websites from £395 (or the local equivalent), half when we start building and half "
               "once complete (a Shopify store redesign is from £595 or the local equivalent), a free home page mock-up we really made for them (its link is in the facts as free_mockup_we_made), 'see your design before you pay anything', anything about their current website taken from site_check (our automated check of it, which is real), the offer to look after a website they already have (monthly changes to the wording, design and pictures for £20 a month for a single page, £25 for up to 5 pages, £30 for more than 5 pages: our real hosting-and-care plans, owner 15-16 Nov 2026), the rebuild offer (owner, 3 Dec 2026, real: we rebuild the website of a business that has a weak one as part of our monthly care plan, £20 a month for one page, £25 for up to 5 pages, £30 for more, picked at checkout, no contract, cancel any time, with a free preview first; when the facts say free_offer is true, the email offers this instead of a mock-up and the website price, and needs no mock-up link), the care plan line 'business websites starting at £25 a month' (our real plan for a website of up to 5 pages), our free-offer form at kineticwebdesigns.co.uk/free/ (real, owner 30 Nov 2026), a 'What we do' line describing our websites, online shops, Shopify stores and monthly care plans, the bold line saying that if they join our website maintenance plan and it's not for them they can cancel any time, and that we believe we can build a long-lasting relationship (owner, 30 Nov 2026, real; ** marks bold text), the opt-out line 'Don't want emails from us? Reply STOP.' (real), that we make the changes a business asks for within 2 hours of them emailing us, send them a preview first, and only put the changes live once they're happy (owner, 30 Nov 2026, real), when the facts include incorporated (the date Companies House registered the company, real), wishing them well on just starting their business, an invitation to follow "
               "Kinetic Web Designs on Instagram (instagram.com/kineticwebdesigns, our real account); it is signed by "
               "Alfred; it has an opt-out line. (30 Nov 2026: everything in the list above is ALLOWED, not required: never hold an email because one of those things is missing. What is required is only the right business, honest claims, signed by Alfred and an opt-out line.) Our own phone number and website in the signature are real (8 Nov 2026: "
