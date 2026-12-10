@@ -1191,3 +1191,14 @@ def test_restart_limit_per_hour():
 def test_every_agent_has_a_time_limit():
     assert all(a.max_minutes >= 30 for a in roster())
     assert {a.key: a.max_minutes for a in roster()}["scout"] == 45
+
+
+def test_a_held_back_lead_is_not_queued_again(tmp_path):
+    from hq import agents
+    b = Brain(tmp_path / "brain.db")
+    agents.queue_build(b, "email", "Goldfish Street", "3621")
+    agents.build_done(b, "email:3621")
+    assert b.get("skip.3621") and not b.get("ready.3621")
+    agents.queue_build(b, "email", "Teko", "4808")
+    agents.build_done(b, "email:4808", "https://kineticwebdesigns.co.uk/m/teko-ph/")
+    assert not b.get("skip.4808") and b.get("ready.4808")
