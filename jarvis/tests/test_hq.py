@@ -46,7 +46,7 @@ def test_time_slots_run_once_per_slot(tmp_path):
 
 def test_roster_has_nine_distinct_agents():
     keys = [a.key for a in roster()]
-    assert len(keys) == len(set(keys)) == 14 and {"warden", "designer", "payments", "client_care", "reviews"} <= set(keys) and all(a.run for a in roster())
+    assert len(keys) == len(set(keys)) == 15 and {"warden", "designer", "payments", "client_care", "reviews"} <= set(keys) and all(a.run for a in roster())
 
 
 def test_vera_holds_back_bad_emails():
@@ -1126,3 +1126,68 @@ def test_mockup_host_and_the_file_limit_guard(tmp_path):
         assert "Cloudflare Pages refuses" in builds.site_full(host)
     finally:
         agents.SITE_FILE_WARN = old
+
+
+# ---- 10 Dec 2026: HQ fixes itself (hq/watchdog.py) ----
+def test_stale_runs_are_closed_and_fail_streak_alerts_once(tmp_path):
+    from hq import watchdog
+    b = Brain(tmp_path / "brain.db")
+    b.run_started("scout")  # left open by a crash
+    assert watchdog.close_stale_runs(b) == 1
+    assert b.last_run("scout")["finished"] and not b.last_run("scout")["ok"]
+    notes = []
+    for _ in range(4):
+        rid = b.run_started("warden")
+        b.run_finished(rid, False, "boom")
+        notes.append(watchdog.after_failure(b, "warden", "Vera", "boom"))
+    assert notes[0] is None and notes[1] is None and "3 runs in a row" in notes[2] and notes[3] is None
+    rid = b.run_started("warden")
+    b.run_finished(rid, True, "ok")
+    assert watchdog.fail_streak(b, "warden") == 0
+
+
+def test_watchdog_spots_a_frozen_office(tmp_path):
+    import time as _t
+    from hq import watchdog
+    b = Brain(tmp_path / "brain.db")
+    now = _t.time()
+    b.set(watchdog.HEARTBEAT_KEY, now - 30)
+    assert watchdog.diagnose(b, {}, http_ok=lambda port: True, now=now) == []
+    b.set(watchdog.HEARTBEAT_KEY, now - 3600)
+    with b._db() as db:
+        db.execute("INSERT INTO runs (agent, started) VALUES ('scout', ?)", (now - 3 * 3600,))
+    problems = watchdog.diagnose(b, {"scout": 45}, http_ok=lambda port: False, now=now)
+    assert len(problems) == 3 and "didn't answer" in problems[0] and "60 min ago" in problems[1]
+    assert "scout run" in problems[2]
+    # a run inside its limit is not stuck
+    assert watchdog.stuck_runs(b, {"scout": 500}, now) == []
+
+
+def test_watchdog_stops_only_the_exact_hq_processes():
+    from hq import watchdog
+    net = ("  Proto  Local Address          Foreign Address        State           PID\n"
+           "  TCP    127.0.0.1:8340         0.0.0.0:0              LISTENING       111\n"
+           "  TCP    127.0.0.1:8341         0.0.0.0:0              LISTENING       222\n"
+           "  TCP    127.0.0.1:83411        0.0.0.0:0              LISTENING       333\n")
+    assert watchdog.parse_netstat(net, 8341) == 222 and watchdog.parse_netstat(net, 9999) is None
+    owner = {"ProcessId": 222, "ParentProcessId": 5, "CommandLine": '"C:/py/python.exe" -m hq.app'}
+    launcher = {"ProcessId": 5, "CommandLine": '"C:/venv/python.exe"  -m hq.app'}
+    other = {"ProcessId": 5, "CommandLine": "explorer.exe"}
+    assert watchdog.pids_to_stop("hq", owner, launcher) == [222, 5]
+    assert watchdog.pids_to_stop("hq", owner, other) == [222]
+    assert watchdog.pids_to_stop("hq", {"ProcessId": 9, "CommandLine": "python -m hq.watchdog"}, None) == []
+    alfred = {"ProcessId": 7, "CommandLine": "C:/venv/python.exe C:/jarvis/server.py --serve"}
+    assert watchdog.pids_to_stop("alfred", alfred, None) == [7]
+
+
+def test_restart_limit_per_hour():
+    from hq import watchdog
+    now = 10_000.0
+    state = {"hq.restarts": [now - 4000, now - 100, now - 50, now - 10]}
+    assert not watchdog.restarts_allowed(state, "hq", now) and len(state["hq.restarts"]) == 3
+    assert watchdog.restarts_allowed({"hq.restarts": [now - 4000]}, "hq", now)
+
+
+def test_every_agent_has_a_time_limit():
+    assert all(a.max_minutes >= 30 for a in roster())
+    assert {a.key: a.max_minutes for a in roster()}["scout"] == 45

@@ -50,6 +50,7 @@ class Agent:
     every: int = 0                      # minutes between runs (0: use times)
     times: tuple = ()                   # ("09:05", "13:05"): once after each of these each day
     hours: tuple = (0, 24)              # only between these hours
+    max_minutes: int = 30               # a run longer than this is stopped (10 Dec 2026, HQ fixes itself)
     division: str = "Kinetic Web Designs"  # which LSX business this agent works for
     running: bool = field(default=False, compare=False)
     run: object = None                  # async fn(ctx) -> str
@@ -1677,6 +1678,11 @@ async def wren_status(ctx: Ctx) -> str:
     return await wren.run(ctx)
 
 
+async def _medic(ctx: Ctx) -> str:
+    from hq import doctor
+    return await doctor.medic(ctx)
+
+
 def roster() -> list[Agent]:
     return [
         Agent("ceo", "Atlas", "CEO", "👑", "#f5c84c", "Reads the brain each morning and sets the day's 3 priorities.",
@@ -1687,7 +1693,7 @@ def roster() -> list[Agent]:
               "addresses for Vera, Falcon audits websites four at a time for the free rebuild offer, and Owl checks "
               "Instagram accounts are active before they go on the DM list.",
               # 4 Nov 2026: four runs a day ran Vera out of leads by 1pm; now every hour of the working day
-              times=SCOUT_TIMES, run=scout),
+              times=SCOUT_TIMES, max_minutes=45, run=scout),
         Agent("closer", "Blade", "Closer", "🗡️", "#f72585", "Each morning: your Instagram DM list (with @names and mock-ups), plus follow-ups due. Drafts only.",
               times=("09:05", "13:05"), run=closer),
         Agent("concierge", "Echo", "Concierge", "💬", "#b5179e", "Watches Instagram DMs and comments Alfred answers; flags what needs you.",
@@ -1700,7 +1706,7 @@ def roster() -> list[Agent]:
               every=5, run=guardian),
         Agent("warden", "Vera", "Quality Control", "🔍", "#a78bfa",
               "Double-checks every email (house rules plus a strict AI editor) and sends the ones that pass, within safe daily limits.",
-              every=15, hours=(9, 18), run=warden),
+              every=15, hours=(9, 18), max_minutes=45, run=warden),
         Agent("designer", "Iris", "Bark Assistant", "🎨", "#f4a261",
               "Scans Bark and the lead sites, replies with a mock-up, tells expired or hired leads about our care plan. "
               "With her 3 assistant builders (Ivy, Isla, Indie) she builds 4 mock-ups at once: Bark and lead sites "
@@ -1722,6 +1728,12 @@ def roster() -> list[Agent]:
               "yes / no, tells you with a ready answer, compares reply rates and stops everything at any Instagram "
               "warning. The browser work is the wren-instagram scheduled task in Chrome.",
               every=30, run=wren_status),
+        Agent("medic", "Medic", "HQ Doctor", "🩺", "#f87171",
+              "Checks the whole office every 5 minutes: works out why an agent keeps failing and fixes it (fresh "
+              "connection, another go), runs it again straight away, starts any that missed their turn and frees any "
+              "stuck one. What it can't fix goes to your phone with the cause and what to do. The watchdog restarts "
+              "HQ itself if it ever crashes or freezes.",
+              every=5, run=_medic),
         Agent("tidy", "Tidy", "PC Tidy", "🧹", "#94a3b8",
               "Deletes finished TikToks, YouTube Shorts, covers and thumbnails from the PC 24 hours after they're made "
               "(they go to your phone). Never touches your recordings or long YouTube videos.",
