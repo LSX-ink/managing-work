@@ -83,3 +83,9 @@
 - British English, £ prices only where their own site or menu shows them.
 - Booking/order buttons go to their real booking link where research shows one (Fresha, Treatwell, Phorest, OpenTable, ResDiary, their own site), otherwise to their Instagram or Google Maps.
 - Restaurants: never default to a 3D plate or a generic dish. Tie the idea to something only that place has.
+- 2026-12-10 Tile Merchant Ballymount: wall-mounted swing-panel tile display rack flipping page by page through 20 procedural tile designs (logo-A triangles floating, 'on the rack' live label)
+- 2026-12-10 My Skin My Health (Mumbai): the logo's twin face profiles (green 'My Health' man, pink 'My Skin' woman, traced from their logo) extruded in clearcoat, flying in from both sides to lock into the logo, then parting on scroll, labelled with each doctor
+- 2026-12-10 Luxury Custom Garage (Miami): their own Allapattah shopfront at dusk (white fascia, black script sign with grey shadow, rafters, LED floods, red-banded columns); three red roll-up doors roll onto drums on scroll, fluorescent tubes flicker on and each bay shows a real job photo, paint mist drifting in bay 3
+- 2026-12-10: Cebu Island mosaic laid tile by tile from Banilad outward, 7 branch lanterns rising, finish picker re-tiles the island (Cebu Home and Builders Centre)
+- 2026-12-10 Teko (Manila): the logo's 'o' mark, a power cord looped into a ring with its plug inside, in glossy Teko blue; on scroll the cord peels off the ring and unspools into a live wire carrying amber current pulses through the Convenient/Trusted/Guaranteed promise cards
+- 2026-12-10 Pica Pica (Hong Kong): their logo rebuilt in 3D (white disc, red extruded P/C/A letters, the wooden cocktail pick standing in as the I); on scroll the letters scatter, the pick leaves the logo and a Gilda (olives, guindilla peppers, smoked swordfish fold) slides onto it layer by layer
