@@ -75,8 +75,10 @@ def after_failure(brain, agent_key: str, agent_name: str, msg: str) -> str | Non
     """Third failure in a row: write it up and return the phone note (only once per streak)."""
     if fail_streak(brain, agent_key) != FAIL_STREAK_ALERT:
         return None
-    note = (f"{agent_name} has failed {FAIL_STREAK_ALERT} runs in a row. Last error: {msg[:200]}. "
-            "HQ keeps retrying it at its normal times.")
+    from hq import doctor  # 10 Dec 2026: the alert says what's wrong and what fixes it, not just the error
+    d = doctor.diagnose(msg)
+    note = (f"{agent_name} has failed {FAIL_STREAK_ALERT} runs in a row: {d['cause']}. Medic is retrying it; "
+            f"if it keeps failing: {d['owner']}. Last error: {msg[:200]}.")
     brain.log("hq", f"needs attention: {note}", "error", {"type": "self-repair", "agent": agent_key})
     return note
 
