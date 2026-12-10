@@ -216,6 +216,7 @@ async def test_switches_limits_and_their_own_lines(ctx, monkeypatch):
     async def broken(c, n):
         raise RuntimeError("Edge isn't installed")
     monkeypatch.setattr(ha, "owl", broken)
+    b.set("settings.hawk_assistant.vale", False)  # Vale digs like Kite (own test below)
     b.set("settings.kite_per_run", 99)  # held to the most a run
     lines = await ha.run_all(ctx)
     assert calls == {"kite": ha.MAX_PER_RUN["kite"], "falcon": ha.PER_RUN["falcon"]}
@@ -288,6 +289,21 @@ def test_second_search_only_inside_the_places_limit(ctx, monkeypatch):
 def test_hawks_assistants_show_in_the_roster():
     from hq import agents, hawk_assistants as ha
     hawk = next(a for a in agents.roster() if a.key == "scout")
-    assert "his 3 assistants Kite, Falcon and Owl" in hawk.job and hawk.times == agents.SCOUT_TIMES
-    assert ha.ASSISTANTS == ("Kite", "Falcon", "Owl") and all(n in hawk.job for n in ha.ASSISTANTS)
+    assert "his 4 assistants Kite, Vale, Falcon and Owl" in hawk.job and hawk.times == agents.SCOUT_TIMES
+    assert ha.ASSISTANTS == ("Kite", "Vale", "Falcon", "Owl") and all(n in hawk.job for n in ha.ASSISTANTS)
     assert len(agents.roster()) == 15  # (13 + Wren + Medic) helpers of Hawk's, not agents of their own
+
+
+async def test_vale_digs_emails_beside_kite(ctx, monkeypatch):
+    from hq import hawk_assistants as ha
+    calls = []
+
+    async def dig(c, n):
+        calls.append(n)
+        return {"looked": n, "found": 1, "names": ["A"]}
+    monkeypatch.setattr(ha, "kite", dig)
+    for name in ("falcon", "owl"):
+        ctx.brain.set(f"settings.hawk_assistant.{name}", False)
+    lines = await ha.run_all(ctx)
+    assert calls == [ha.PER_RUN["kite"], ha.PER_RUN["vale"]]
+    assert lines == ["Kite found 1 email for Vera (dug 8 websites): A", "Vale found 1 email for Vera (dug 8 websites): A"]

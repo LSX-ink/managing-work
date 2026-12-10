@@ -22,6 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 SCANNERS = {"Iris": "fit", "Wynn": "real", "Vale": "will they hire"}
 BEST = 7
 MAX_CREDITS = 45
+BARK_OFF = True  # owner, 10 Dec 2026: Bark left (refund asked); Wynn now builds mock-ups, Vale digs emails for Hawk
 
 
 def day() -> str:
@@ -67,6 +68,8 @@ def main(argv: list[str]) -> str:
     s = Settings()
     b = Brain(memory.root(s) / "LSX HQ" / "brain.db")
     cmd, a = (argv + [""])[0], argv[1:] + ["", "", "", ""]
+    if cmd in ("best", "alert") and BARK_OFF:  # owner, 10 Dec 2026: left Bark, "don't give updates about bark"
+        return "Bark is off (owner, 10 Dec 2026): no alerts. Iris, Wynn and Vale have moved to other teams."
     if cmd == "seen":
         return "new" if mark_seen(b, a[0]) else "seen"
     if cmd == "best":
