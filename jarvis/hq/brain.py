@@ -98,6 +98,12 @@ class Brain:
             r = db.execute("SELECT * FROM runs WHERE agent = ? ORDER BY id DESC LIMIT 1", (agent,)).fetchone()
         return dict(r) if r else None
 
+    def recent_runs(self, agent: str, n: int = 6) -> list[dict]:
+        """The agent's latest runs, newest first."""
+        with self._db() as db:
+            rows = db.execute("SELECT * FROM runs WHERE agent = ? ORDER BY id DESC LIMIT ?", (agent, n)).fetchall()
+        return [dict(r) for r in rows]
+
     def count_today(self, agent: str, kind: str | None = None) -> int:
         start = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
         sql, args = "SELECT COUNT(*) FROM events WHERE agent = ? AND ts >= ?", [agent, start]

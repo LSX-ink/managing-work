@@ -1681,6 +1681,11 @@ async def wren_status(ctx: Ctx) -> str:
     return await wren.run(ctx)
 
 
+async def _medic(ctx: Ctx) -> str:
+    from hq import doctor
+    return await doctor.medic(ctx)
+
+
 def roster() -> list[Agent]:
     return [
         Agent("ceo", "Atlas", "CEO", "👑", "#f5c84c", "Reads the brain each morning and sets the day's 3 priorities.",
@@ -1726,6 +1731,12 @@ def roster() -> list[Agent]:
               "yes / no, tells you with a ready answer, compares reply rates and stops everything at any Instagram "
               "warning. The browser work is the wren-instagram scheduled task in Chrome.",
               every=30, run=wren_status),
+        Agent("medic", "Medic", "HQ Doctor", "🩺", "#f87171",
+              "Checks the whole office every 5 minutes: works out why an agent keeps failing and fixes it (fresh "
+              "connection, another go), runs it again straight away, starts any that missed their turn and frees any "
+              "stuck one. What it can't fix goes to your phone with the cause and what to do. The watchdog restarts "
+              "HQ itself if it ever crashes or freezes.",
+              every=5, run=_medic),
         Agent("tidy", "Tidy", "PC Tidy", "🧹", "#94a3b8",
               "Deletes finished TikToks, YouTube Shorts, covers and thumbnails from the PC 24 hours after they're made "
               "(they go to your phone). Never touches your recordings or long YouTube videos.",

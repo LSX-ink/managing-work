@@ -46,7 +46,7 @@ def test_time_slots_run_once_per_slot(tmp_path):
 
 def test_roster_has_nine_distinct_agents():
     keys = [a.key for a in roster()]
-    assert len(keys) == len(set(keys)) == 14 and {"warden", "designer", "payments", "client_care", "reviews"} <= set(keys) and all(a.run for a in roster())
+    assert len(keys) == len(set(keys)) == 15 and {"warden", "designer", "payments", "client_care", "reviews"} <= set(keys) and all(a.run for a in roster())
 
 
 def test_vera_holds_back_bad_emails():
