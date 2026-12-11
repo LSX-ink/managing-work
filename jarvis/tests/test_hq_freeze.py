@@ -50,3 +50,17 @@ def test_recorder_thread_is_a_daemon(tmp_path):
         assert rec._thread.daemon and rec.loop_thread == threading.get_ident()
     finally:
         loop.close()
+
+
+def test_email_search_stays_fast_on_embedded_pictures():
+    from hq import outbox
+    page = '<img src="data:image/png;base64,' + "A" * 2_000_000 + '"><p>Email us: hello@cafe.co.uk</p>'
+    start = time.monotonic()
+    assert outbox.emails_in(page) == ["hello@cafe.co.uk"]
+    assert time.monotonic() - start < 5  # it took minutes before 11 Dec 2026
+
+
+def test_email_search_finds_the_same_addresses():
+    from hq import outbox
+    text = "info@cafe.co.uk or sales@my-shop.com; jo.b+1@x.ie (a@b.c) Bob@X.com"
+    assert outbox.TEXT_EMAIL.findall(text) == ["info@cafe.co.uk", "sales@my-shop.com", "jo.b+1@x.ie", "Bob@X.com"]
