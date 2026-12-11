@@ -381,7 +381,9 @@ async def email_for(ctx, p: dict) -> str:
     return addr
 
 
-TEXT_EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,24}")
+# 11 Dec 2026: without the look-behind a match was tried from every letter of a long run with no "@" (a picture
+# embedded in a page as base64), which took minutes on one page and froze HQ twice; now each run is read once
+TEXT_EMAIL = re.compile(r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,24}")
 CONTACT_LINK = re.compile(r'href=["\']([^"\'#]*(?:contact|about|get-in-touch|enquir|find-us|visit|location)[^"\'#]*)["\']',
                           re.I)
 
