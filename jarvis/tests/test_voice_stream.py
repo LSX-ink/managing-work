@@ -1581,3 +1581,24 @@ def test_pause_and_resume_the_stopwatch_by_voice():
     assert instant_answer("resume the stopwatch", en) == "The stopwatch isn't paused. It's on 1 minute 30 seconds."
     assert instant_answer("stop the stopwatch", en) == "Stopped at 1 minute 30 seconds."
     assert not timers.stopwatch
+
+
+def test_and_eggs_adds_to_the_shopping_list_just_after_adding(tmp_path):
+    import brain
+    import shopping
+    from brain import instant_answer
+    en = Settings(speech_lang="en-GB", memory_dir=str(tmp_path))
+    brain._LAST_SHOP_ADD["at"] = float("-inf")
+    assert instant_answer("and eggs", en) is None  # nothing was just added, so it means nothing yet
+    assert instant_answer("add milk to the shopping list", en) == "Added milk. 1 item on the list."
+    assert instant_answer("and eggs", en) == "Added eggs. 2 items on the list."
+    assert instant_answer("oh, and some bread and butter too", en) == "Added bread, butter. 4 items on the list."
+    assert instant_answer("also add washing up liquid", en) == "Added washing up liquid. 5 items on the list."
+    assert instant_answer("get crisps as well", en) == "Added crisps. 6 items on the list."
+    assert instant_answer("and what time is it", en) is None
+    assert instant_answer("and call the bank to my to-do list", en) is None
+    assert instant_answer("and remind me to call Mum", en) is None
+    assert shopping.items(en) == ["milk", "eggs", "bread", "butter", "washing up liquid", "crisps"]
+    brain._LAST_SHOP_ADD["at"] -= 121  # two minutes later it no longer counts
+    assert instant_answer("and cheese", en) is None
+    brain._LAST_SHOP_ADD["at"] = float("-inf")

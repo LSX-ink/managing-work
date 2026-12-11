@@ -793,6 +793,11 @@ _SHOP_UNDO = re.compile(_NAME + r"(?:undo that|undo|put (?:it|them|that|everythi
 _CLEARED_SHOPPING: dict = {"items": [], "at": 0.0}  # so "undo that" can bring a cleared list back
 _SHOP_SWAP = re.compile(_NAME + r"(?:(?:swap|change|replace) (?P<old>[a-z0-9' -]+?) (?:for|to|with) (?P<new>[a-z0-9' -]+?) on " + _LIST
                         + r"|on " + _LIST + r",? (?:swap|change|replace) (?P<old2>[a-z0-9' -]+?) (?:for|to|with) (?P<new2>[a-z0-9' -]+?))" + _END, re.I)
+_SHOP_MORE = re.compile(_NAME + r"(?:oh,? |um,? )?(?:(?:and|also|plus)(?: also)?,?(?: (?:add|put|get))?(?: some)? (?P<items>.+?)(?:,? (?:too|as well))?"
+                        r"|(?:add|put|get) (?P<items2>.+?),? (?:too|as well))" + _END, re.I)
+_NOT_SHOPPING = re.compile(r"^(?:what|what's|how|when|where|who|why|which|is|are|can|could|would|will|do|does|did|tell|set|remind|cancel|"
+                           r"stop|start|play|turn|open|call|text|send|it|that|this|then|you|i|i'm|me|the time)\b", re.I)
+_LAST_SHOP_ADD: dict = {"at": float("-inf")}  # "add milk to the shopping list" ... "and eggs" adds to the same list for 2 minutes
 _SHOP_COUNT = re.compile(_NAME + r"how many (?:things|items|bits) (?:are )?(?:there )?(?:on|in) " + _LIST + _END, re.I)
 
 
@@ -805,7 +810,14 @@ def _shopping_answer(said: str, settings: Settings) -> str | None:
     """'Add milk and eggs to the shopping list', 'take milk off the shopping list', 'what's on the shopping list?'"""
     try:
         if m := _SHOP_ADD.match(said):
+            _LAST_SHOP_ADD["at"] = time.monotonic()
             return shopping.add(settings, _spoken_items(m.group("items")))
+        if (m := _SHOP_MORE.match(said)) and time.monotonic() - _LAST_SHOP_ADD["at"] < 120:
+            more = _spoken_items(m.group("items") or m.group("items2"))
+            if more and all(len(i.split()) <= 4 and not _NOT_SHOPPING.match(i)
+                                 and not re.search(r"\blist\b|to-?do|remind|timer|alarm", i, re.I) for i in more):
+                _LAST_SHOP_ADD["at"] = time.monotonic()
+                return shopping.add(settings, more)
         if m := _SHOP_REMOVE.match(said):
             return shopping.remove(settings, _spoken_items(m.group("a") or m.group("b") or m.group("c")))
     except ValueError as exc:
