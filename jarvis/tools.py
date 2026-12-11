@@ -164,6 +164,7 @@ import design_news
 import design_versus
 import design_map
 import design_events
+import design_jobs
 import instagram_dms
 import kinetic_briefing
 import kinetic_premium
@@ -435,6 +436,7 @@ ABILITIES += [design, design_extract, design_contrast, design_palette, design_ty
               design_services, design_steps, design_stats, design_gallery, design_team, design_cta,
               design_compare, design_areas, design_signup, design_notice, design_trust,
               design_products, design_video, design_news, design_versus, design_map, design_events,
+              design_jobs,
               skillscan]  # design tools
 ABILITIES += [alfred_mail, alfred_replies]  # Alfred's own email account and reply drafts for new mail
 ABILITIES += [kinetic_site]  # the Kinetic website: sign-ups, briefs, email series, ad plans
