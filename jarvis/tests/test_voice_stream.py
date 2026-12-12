@@ -1602,3 +1602,22 @@ def test_and_eggs_adds_to_the_shopping_list_just_after_adding(tmp_path):
     brain._LAST_SHOP_ADD["at"] -= 121  # two minutes later it no longer counts
     assert instant_answer("and cheese", en) is None
     brain._LAST_SHOP_ADD["at"] = float("-inf")
+
+
+def test_and_call_the_bank_adds_to_the_to_do_list_just_after_adding(tmp_path):
+    import brain
+    import shopping
+    import todo
+    from brain import instant_answer
+    en = Settings(speech_lang="en-GB", memory_dir=str(tmp_path))
+    brain._LAST_SHOP_ADD.update(at=float("-inf"), list="shopping")
+    assert instant_answer("add renew the car tax to my to-do list", en) == "Added renew the car tax to your to-do list. That's 1 job."
+    assert instant_answer("and call the bank", en) == "Added call the bank to your to-do list. That's 2 jobs."
+    assert instant_answer("oh, and email Lebo about the invoice too", en) == "Added email Lebo about the invoice to your to-do list. That's 3 jobs."
+    assert instant_answer("and pick up mum and dad", en) == "Added pick up mum and dad to your to-do list. That's 4 jobs."  # one job
+    assert "to-do" not in (instant_answer("and what's the time", en) or "")
+    assert len(todo.open_items(en)) == 4 and not shopping.items(en)
+    assert instant_answer("add milk to the shopping list", en) == "Added milk. 1 item on the list."
+    assert instant_answer("and eggs", en) == "Added eggs. 2 items on the list."  # now it follows the shopping list
+    assert len(todo.open_items(en)) == 4
+    brain._LAST_SHOP_ADD.update(at=float("-inf"), list="shopping")

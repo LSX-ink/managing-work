@@ -797,7 +797,21 @@ _SHOP_MORE = re.compile(_NAME + r"(?:oh,? |um,? )?(?:(?:and|also|plus)(?: also)?
                         r"|(?:add|put|get) (?P<items2>.+?),? (?:too|as well))" + _END, re.I)
 _NOT_SHOPPING = re.compile(r"^(?:what|what's|how|when|where|who|why|which|is|are|can|could|would|will|do|does|did|tell|set|remind|cancel|"
                            r"stop|start|play|turn|open|call|text|send|it|that|this|then|you|i|i'm|me|the time)\b", re.I)
-_LAST_SHOP_ADD: dict = {"at": float("-inf")}  # "add milk to the shopping list" ... "and eggs" adds to the same list for 2 minutes
+_LAST_SHOP_ADD: dict = {"at": float("-inf"), "list": "shopping"}  # "add milk to the shopping list" ... "and eggs" adds to the same list
+# for 2 minutes; "list" says which list was added to last ("shopping" or "todo"), so "and call the bank" follows a to-do add
+_NOT_A_JOB = re.compile(r"^(?:what|what's|how|when|where|who|why|which|is|are|can|could|would|will|do|does|did|tell|set|remind|cancel|"
+                        r"stop|start|play|turn|open|it|that|this|then|you|i|i'm|me|the time)\b", re.I)
+
+
+def _more_for(which: str, said: str, most_words: int, not_item: re.Pattern, split=None) -> list[str] | None:
+    """The items of a follow-up like "and eggs", when the last add (within 2 minutes) was to this list."""
+    if not (m := _SHOP_MORE.match(said)) or _LAST_SHOP_ADD["list"] != which or time.monotonic() - _LAST_SHOP_ADD["at"] >= 120:
+        return None
+    more = (split or _spoken_items)(m.group("items") or m.group("items2"))
+    if more and all(len(i.split()) <= most_words and not not_item.match(i)
+                    and not re.search(r"\blist\b|to-?do|remind|timer|alarm", i, re.I) for i in more):
+        return more
+    return None
 _SHOP_COUNT = re.compile(_NAME + r"how many (?:things|items|bits) (?:are )?(?:there )?(?:on|in) " + _LIST + _END, re.I)
 
 
@@ -810,14 +824,11 @@ def _shopping_answer(said: str, settings: Settings) -> str | None:
     """'Add milk and eggs to the shopping list', 'take milk off the shopping list', 'what's on the shopping list?'"""
     try:
         if m := _SHOP_ADD.match(said):
-            _LAST_SHOP_ADD["at"] = time.monotonic()
+            _LAST_SHOP_ADD.update(at=time.monotonic(), list="shopping")
             return shopping.add(settings, _spoken_items(m.group("items")))
-        if (m := _SHOP_MORE.match(said)) and time.monotonic() - _LAST_SHOP_ADD["at"] < 120:
-            more = _spoken_items(m.group("items") or m.group("items2"))
-            if more and all(len(i.split()) <= 4 and not _NOT_SHOPPING.match(i)
-                                 and not re.search(r"\blist\b|to-?do|remind|timer|alarm", i, re.I) for i in more):
-                _LAST_SHOP_ADD["at"] = time.monotonic()
-                return shopping.add(settings, more)
+        if more := _more_for("shopping", said, 4, _NOT_SHOPPING):
+            _LAST_SHOP_ADD["at"] = time.monotonic()
+            return shopping.add(settings, more)
         if m := _SHOP_REMOVE.match(said):
             return shopping.remove(settings, _spoken_items(m.group("a") or m.group("b") or m.group("c")))
     except ValueError as exc:
@@ -3669,8 +3680,10 @@ def _todo_answer(said: str, settings: Settings) -> str | None:
     import todo
     if re.search(r"shopping list", said, re.I):
         return None
-    if m := _TODO_ADD.match(said):
-        jobs = _todo_jobs(m.group("jobs"))
+    more = _more_for("todo", said, 6, _NOT_A_JOB, lambda t: _todo_jobs(t))
+    if more or (m := _TODO_ADD.match(said)):
+        jobs = more or _todo_jobs(m.group("jobs"))
+        _LAST_SHOP_ADD.update(at=time.monotonic(), list="todo")
         before = {j.lower() for j in todo.open_items(settings)}
         try:
             todo.add(settings, jobs)
