@@ -812,6 +812,20 @@ def _more_for(which: str, said: str, most_words: int, not_item: re.Pattern, spli
                     and not re.search(r"\blist\b|to-?do|remind|timer|alarm", i, re.I) for i in more):
         return more
     return None
+_SCRATCH = re.compile(_NAME + r"(?:no,? |oops,? |sorry,? |wait,? |actually,? )*(?:scratch that|strike that|cross that out|take (?:that|it|them|those) (?:back )?off(?: again)?"
+                      r"(?: the list)?|remove (?:that|it|them|those)(?: again)?|delete (?:that|it|them|those)|I didn'?t say that|that'?s not what I said"
+                      r"|I didn'?t (?:want|ask for) (?:that|those|it|them))" + _END, re.I)
+
+
+def _scratch_for(which: str, said: str) -> list[str] | None:
+    """What the last add put on this list, when "scratch that" comes within 2 minutes of it."""
+    if not _SCRATCH.match(said) or _LAST_SHOP_ADD["list"] != which or time.monotonic() - _LAST_SHOP_ADD["at"] >= 120:
+        return None
+    added = _LAST_SHOP_ADD.get("added") or []
+    _LAST_SHOP_ADD.update(at=float("-inf"), added=[])
+    return added or None
+
+
 _SHOP_COUNT = re.compile(_NAME + r"how many (?:things|items|bits) (?:are )?(?:there )?(?:on|in) " + _LIST + _END, re.I)
 
 
@@ -823,12 +837,18 @@ def _spoken_items(said: str) -> list[str]:
 def _shopping_answer(said: str, settings: Settings) -> str | None:
     """'Add milk and eggs to the shopping list', 'take milk off the shopping list', 'what's on the shopping list?'"""
     try:
-        if m := _SHOP_ADD.match(said):
-            _LAST_SHOP_ADD.update(at=time.monotonic(), list="shopping")
-            return shopping.add(settings, _spoken_items(m.group("items")))
-        if more := _more_for("shopping", said, 4, _NOT_SHOPPING):
-            _LAST_SHOP_ADD["at"] = time.monotonic()
-            return shopping.add(settings, more)
+        m = _SHOP_ADD.match(said)
+        more = None if m else _more_for("shopping", said, 4, _NOT_SHOPPING)
+        if m or more:
+            before = {i.lower() for i in shopping.items(settings)}
+            answer = shopping.add(settings, more or _spoken_items(m.group("items")))
+            _LAST_SHOP_ADD.update(at=time.monotonic(), list="shopping",
+                                  added=[i for i in shopping.items(settings) if i.lower() not in before])
+            return answer
+        if added := _scratch_for("shopping", said):
+            gone = {a.lower() for a in added}
+            shopping._write(settings, [i for i in shopping.items(settings) if i.lower() not in gone])
+            return f"Okay, I've taken {_said_list(added)} off the shopping list."
         if m := _SHOP_REMOVE.match(said):
             return shopping.remove(settings, _spoken_items(m.group("a") or m.group("b") or m.group("c")))
     except ValueError as exc:
@@ -3690,10 +3710,14 @@ def _todo_answer(said: str, settings: Settings) -> str | None:
         except ValueError as exc:
             return str(exc)
         new = [j for j in jobs if j.lower() not in before]
+        _LAST_SHOP_ADD["added"] = new
         n = len(todo.open_items(settings))
         if not new:
             return f"{_said_list(jobs)[0].upper() + _said_list(jobs)[1:]} {'is' if len(jobs) == 1 else 'are'} already on your to-do list."
         return f"Added {_said_list(new)} to your to-do list. That's {n} job{'s' if n != 1 else ''}."
+    if added := _scratch_for("todo", said):
+        gone = todo.drop(settings, added)
+        return f"Okay, I've taken {_said_list(gone or added)} off your to-do list."
     if m := _TODO_DONE.match(said):
         job = next(g for g in m.groups() if g)
         open_now = todo.open_items(settings)

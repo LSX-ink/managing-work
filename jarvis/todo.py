@@ -71,6 +71,21 @@ def done(settings: Settings, jobs: list[str]) -> str:
     return (f"Ticked off {', '.join(ticked)}." if ticked else "None of those are on the list.") + f" {left} open."
 
 
+def drop(settings: Settings, jobs: list[str]) -> list[str]:
+    """Delete open jobs whose text matches exactly (for "scratch that" right after adding them); returns what went."""
+    wanted = {str(j).strip().lower() for j in jobs}
+    lines, gone, keep = _lines(settings), [], []
+    for line in lines:
+        m = BOX.match(line)
+        if m and m.group(2) == " " and m.group(4).strip().lower() in wanted and m.group(4).strip().lower() not in {g.lower() for g in gone}:
+            gone.append(m.group(4).strip())
+        else:
+            keep.append(line)
+    if gone:
+        _write(settings, keep)
+    return gone
+
+
 def undone(settings: Settings, jobs: list[str]) -> list[str]:
     """Untick jobs ("[x]" back to "[ ]"); the most recently ticked match first. Returns what was put back."""
     words = [str(j).strip().lower() for j in jobs if str(j).strip()]
