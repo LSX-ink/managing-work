@@ -1621,3 +1621,32 @@ def test_and_call_the_bank_adds_to_the_to_do_list_just_after_adding(tmp_path):
     assert instant_answer("and eggs", en) == "Added eggs. 2 items on the list."  # now it follows the shopping list
     assert len(todo.open_items(en)) == 4
     brain._LAST_SHOP_ADD.update(at=float("-inf"), list="shopping")
+
+
+def test_scratch_that_takes_the_last_add_back_off_the_list(tmp_path):
+    import brain
+    import shopping
+    import todo
+    from brain import instant_answer
+    en = Settings(speech_lang="en-GB", memory_dir=str(tmp_path))
+    brain._LAST_SHOP_ADD.update(at=float("-inf"), list="shopping", added=[])
+    assert instant_answer("scratch that", en) is None  # nothing was just added
+    instant_answer("add oat milk to the shopping list", en)
+    assert instant_answer("add milk and eggs to the shopping list", en) == "Added milk, eggs. 3 items on the list."
+    assert instant_answer("no, scratch that", en) == "Okay, I've taken milk and eggs off the shopping list."
+    assert shopping.items(en) == ["oat milk"]  # only what that add put on, not "oat milk"
+    assert instant_answer("scratch that", en) is None  # once only
+    instant_answer("add bread to the shopping list", en)
+    instant_answer("and cheese", en)
+    assert instant_answer("oops, take that back off", en) == "Okay, I've taken cheese off the shopping list."
+    assert shopping.items(en) == ["oat milk", "bread"]
+    assert instant_answer("add call the bank to my to-do list", en) == "Added call the bank to your to-do list. That's 1 job."
+    assert instant_answer("add call the bank to my to-do list", en).endswith("already on your to-do list.")
+    assert instant_answer("I didn't say that", en) is None  # that add put nothing new on
+    instant_answer("add email Lebo to my to-do list", en)
+    assert instant_answer("actually, remove that", en) == "Okay, I've taken email Lebo off your to-do list."
+    assert todo.open_items(en) == ["call the bank"]
+    instant_answer("add mow the lawn to my to-do list", en)
+    brain._LAST_SHOP_ADD["at"] -= 121
+    assert instant_answer("scratch that", en) is None  # too long ago
+    brain._LAST_SHOP_ADD.update(at=float("-inf"), list="shopping", added=[])
