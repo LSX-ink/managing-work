@@ -3457,6 +3457,56 @@ _PARK_ASK = re.compile(_NAME + r"(?:where(?:'d| did) I (?:park|leave the car)(?:
                        r"|where have I parked(?: the car)?)" + _END, re.I)
 _PARK_DONE = re.compile(_NAME + r"(?:I(?:'ve| have)? got the car(?: back)?|I(?:'ve| have)? picked (?:up )?the car(?: up)?|"
                         r"(?:forget|clear) where I parked)" + _END, re.I)
+_PARK_PAID = re.compile(_NAME + r"(?:(?:my |the )?(?:parking|parking ticket|ticket|pay and display)(?: ticket)? (?:runs out|expires|ends|is up|is till|is until|goes till|lasts till) "
+                        r"(?:at )?(?:" + _CLOCK + r")|I(?:'ve| have) (?:paid for|got|bought) " + _AMOUNT.replace("(", "(?P<amt>", 1) + r" (?P<unit>hours?|hrs?|minutes?|mins?)"
+                        r"(?: of| on the| on my)? parking|I(?:'ve| have) got parking (?:until|till) (?:" + _CLOCK.replace("(?P<", "(?P<b_") + r"))" + _END, re.I)
+_PARK_LEFT = re.compile(_NAME + r"(?:how long (?:have I got|do I have|is) left on (?:my |the )?(?:parking|parking ticket|ticket)|when does (?:my |the )?(?:parking|parking ticket|ticket) "
+                        r"(?:run out|expire|end)|how long until (?:my |the )?(?:parking|parking ticket|ticket) (?:runs out|expires))" + _END, re.I)
+_PARK_NOTE = "your parking runs out at"
+
+
+def _parking_clock(m: re.Match, pre: str = "") -> tuple[int, int] | None:
+    g = lambda k: m.group(pre + k)
+    if g("h24"):
+        return int(g("h24")), int(g("m24"))
+    if not g("h"):
+        return None
+    hour, minute = int(g("h")), int(g("m") or 0)
+    if not 1 <= hour <= 12 or minute > 59:
+        return None
+    return hour % 12 + (12 if g("ap").lower().startswith("p") else 0), minute
+
+
+def _parking_paid(m: re.Match, settings: Settings, now: dt.datetime | None = None) -> str:
+    """'My parking runs out at 3 pm' / 'I've paid for 2 hours parking': note when, and remind 10 minutes before."""
+    import homestore as hs
+    import household_meters
+    now = (now or dt.datetime.now()).replace(second=0, microsecond=0)
+    if m.group("unit"):
+        until = now + dt.timedelta(seconds=_seconds(m.group("amt"), m.group("unit")))
+    else:
+        clock = _parking_clock(m) or _parking_clock(m, "b_")
+        if not clock:
+            return "That isn't a time I recognise."
+        until = now.replace(hour=clock[0], minute=clock[1])
+        if until <= now:
+            until += dt.timedelta(days=1)
+    if until - now > dt.timedelta(hours=24):
+        return "Parking can be up to 24 hours ahead."
+    spot = hs.load(settings, household_meters.PARKING, {})
+    if spot.get("cleared"):
+        spot = {}
+    spot["until"] = until.isoformat(timespec="minutes")
+    hs.save(settings, household_meters.PARKING, spot)
+    found = [r for r in reminders.load(settings) if not r["text"].startswith(_PARK_NOTE)]
+    reminders.save(settings, found)
+    warn = until - dt.timedelta(minutes=10)
+    if warn <= now:
+        warn = until
+    reminders.add(settings, warn.strftime("%Y-%m-%d %H:%M"), f"{_PARK_NOTE} {until:%H:%M}", now=now)
+    return (f"Okay, your parking runs out at {until:%H:%M}." + (f" I'll remind you at {warn:%H:%M}." if warn != until else " I'll remind you then."))
+
+
 _PUT_SAVE = re.compile(_NAME + r"(?:remember (?:that )?)?(?:I(?:'ve| have)? (?:just )?(?:put|left|hidden|hid|stored|stashed|placed) "
                        + _THING + r" " + _SPOT + r"|" + _THING.replace("own>", "own2>").replace("thing>", "thing2>")
                        + r" (?:is|are|(?:'s|'re)) (?:kept |stored |hidden )?" + _SPOT.replace("spot>", "spot2>") + r"|I keep "
@@ -3628,7 +3678,18 @@ def _where_things_answer(said: str, settings: Settings) -> str | None:
     if _PARK_ASK.match(said):
         return str(household_meters.park_where(settings))
     if _PARK_DONE.match(said):
+        reminders.save(settings, [r for r in reminders.load(settings) if not r["text"].startswith(_PARK_NOTE)])
         return str(household_meters.park_clear(settings))
+    if m := _PARK_PAID.match(said):
+        return _parking_paid(m, settings)
+    if _PARK_LEFT.match(said):
+        until = hs.load(settings, household_meters.PARKING, {}).get("until")
+        left = until and (dt.datetime.fromisoformat(until) - dt.datetime.now()).total_seconds()
+        if not left:
+            return "You haven't told me when your parking runs out. Say something like \"my parking runs out at 3 pm\"."
+        if left <= 0:
+            return f"Your parking ran out at {dt.datetime.fromisoformat(until):%H:%M}."
+        return f"{timers.spoken(round(left / 60) * 60)} left on your parking. It runs out at {dt.datetime.fromisoformat(until):%H:%M}."
     things = hs.load(settings, _THINGS_FILE, {})
     if m := _PUT_LIST.match(said):
         if not things:

@@ -1650,3 +1650,29 @@ def test_scratch_that_takes_the_last_add_back_off_the_list(tmp_path):
     brain._LAST_SHOP_ADD["at"] -= 121
     assert instant_answer("scratch that", en) is None  # too long ago
     brain._LAST_SHOP_ADD.update(at=float("-inf"), list="shopping", added=[])
+
+
+def test_parking_ticket_runs_out_reminder_and_time_left(tmp_path):
+    import datetime as dt
+    import re
+    import reminders
+    from brain import instant_answer
+    s = Settings(speech_lang="en-GB", memory_dir=str(tmp_path))
+    assert instant_answer("how long have I got left on my parking?", s).startswith("You haven't told me when your parking runs out.")
+    instant_answer("I parked on level 3, bay 42", s)
+    answer = instant_answer("I've paid for 2 hours parking", s)
+    until = re.search(r"runs out at (\d\d:\d\d)", answer).group(1)
+    warn = re.search(r"remind you at (\d\d:\d\d)", answer).group(1)
+    assert answer == f"Okay, your parking runs out at {until}. I'll remind you at {warn}."
+    assert [r["text"] for r in reminders.load(s)] == [f"your parking runs out at {until}"]
+    left = instant_answer("how long is left on the parking ticket", s)
+    assert left.endswith(f"left on your parking. It runs out at {until}.") and left.startswith(("2 hours", "1 hour 59 minutes"))
+    assert instant_answer("where did I park?", s).startswith("You parked at level 3, bay 42")  # the spot is kept
+    later = (dt.datetime.now() + dt.timedelta(hours=3)).replace(second=0, microsecond=0)
+    clock = later.strftime("%H:%M")
+    assert instant_answer(f"my parking runs out at {clock}", s).startswith(f"Okay, your parking runs out at {clock}.")
+    assert [r["text"] for r in reminders.load(s)] == [f"your parking runs out at {clock}"]  # the old one is replaced
+    assert instant_answer("when does my parking run out?", s).endswith(f"It runs out at {clock}.")
+    instant_answer("I've got the car", s)
+    assert reminders.load(s) == []  # picking the car up cancels the parking reminder
+    assert instant_answer("my parking runs out at 13 pm", s) == "That isn't a time I recognise."
