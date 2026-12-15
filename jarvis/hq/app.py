@@ -27,7 +27,7 @@ import memory  # noqa: E402
 from config import Settings  # noqa: E402
 from hq.agents import Ctx, roster  # noqa: E402
 from hq.brain import Brain  # noqa: E402
-from hq import watchdog  # noqa: E402
+from hq import freeze, watchdog  # noqa: E402
 import alerts  # noqa: E402
 
 PORT = int(os.getenv("KINETIC_HQ_PORT", "8341"))
@@ -102,7 +102,11 @@ async def lifespan(app: FastAPI):
     ctx.agents = AGENTS  # 10 Dec 2026: Medic looks after every agent and can run one again straight away
     ctx.kick = lambda key, reason="Medic": asyncio.get_running_loop().create_task(run_agent(ctx, key, reason))
     task = asyncio.create_task(keep_scheduler(ctx))
+    # 11 Dec 2026: HQ froze twice in a morning; this writes down what the loop was stuck on when it happens
+    recorder = freeze.FreezeRecorder(asyncio.get_running_loop(), HQ_DIR,
+                                     lambda: [a.name for a in AGENTS.values() if a.running]).start()
     yield
+    recorder.stop()
     task.cancel()
     await ctx.http.aclose()
 
