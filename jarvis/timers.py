@@ -53,12 +53,17 @@ def spoken(seconds: float) -> str:
 async def _ring(settings: Settings, timer: Timer) -> None:
     await asyncio.sleep(max(0.0, timer.ends - time.monotonic()))
     timers.pop(timer.label.lower(), None)
+    last_set.update(key=timer.label.lower(), at=time.monotonic())
     if _announce:
         name = "Your timer" if timer.label == "timer" else f"Your {timer.label} timer"
         await _announce(f"{settings.user_address.capitalize()}, {name[0].lower() + name[1:]} is done.", "timer")
 
 
-def set_timer(settings: Settings, seconds: float, label: str = "") -> str:
+lengths: dict[str, tuple[str, float]] = {}  # label key -> (label, seconds) as last set, for "same timer again"
+last_set: dict = {"key": "", "at": float("-inf")}  # "at": when a timer was last set or rang
+
+
+def set_timer(settings: Settings, seconds: float, label: str = "", remember: bool = True) -> str:
     seconds = float(seconds)
     if not 0 < seconds <= MAX_SECONDS:
         raise ValueError("Timers can run from 1 second to 24 hours.")
@@ -69,6 +74,9 @@ def set_timer(settings: Settings, seconds: float, label: str = "") -> str:
     timer = Timer(label, time.monotonic() + seconds)
     timer.task = asyncio.get_running_loop().create_task(_ring(settings, timer))
     timers[label.lower()] = timer
+    if remember:
+        lengths[label.lower()] = (label, seconds)
+        last_set.update(key=label.lower(), at=time.monotonic())
     return "Timer set for " + spoken(seconds) + "." if label == "timer" else f"The {label} timer is set for {spoken(seconds)}."
 
 
@@ -115,8 +123,18 @@ def add_time(settings: Settings, seconds: float, label: str = "") -> str:
     if timer.paused is not None:
         timer.paused = min(remaining, MAX_SECONDS)
         return f"{what} now has {spoken(timer.paused)} left. It's still paused."
-    set_timer(settings, remaining, timer.label if timer.label != "timer" else "")
+    set_timer(settings, remaining, timer.label if timer.label != "timer" else "", remember=False)
     return f"{what} now has {spoken(remaining)} left."
+
+
+def repeat_timer(settings: Settings, label: str = "") -> str:
+    """'Same timer again' / 'restart the pasta timer': start it over at the length it was last set to."""
+    key = str(label or "").strip().lower().removesuffix(" timer") or last_set["key"]
+    if key not in lengths:
+        return (f"I haven't set {'an' if label.strip()[:1].lower() in 'aeiou' else 'a'} {label.strip()} timer yet." if label else "I haven't set a timer yet.") + " Say something like \"set a timer for 10 minutes\"."
+    name, seconds = lengths[key]
+    set_timer(settings, seconds, "" if name == "timer" else name)
+    return f"Started the {'' if name == 'timer' else name + ' '}timer again for {spoken(seconds)}."
 
 
 def _pick(label: str) -> Timer | str:

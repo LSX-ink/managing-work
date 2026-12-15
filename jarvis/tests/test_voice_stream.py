@@ -1676,3 +1676,38 @@ def test_parking_ticket_runs_out_reminder_and_time_left(tmp_path):
     instant_answer("I've got the car", s)
     assert reminders.load(s) == []  # picking the car up cancels the parking reminder
     assert instant_answer("my parking runs out at 13 pm", s) == "That isn't a time I recognise."
+
+
+def test_same_timer_again_restarts_the_last_length():
+    import asyncio
+    import time
+    from brain import instant_answer
+    import timers
+    s = Settings(speech_lang="en-GB")
+
+    async def run():
+        timers.timers.clear()
+        timers.lengths.clear()
+        timers.last_set.update(key="", at=float("-inf"))
+        try:
+            assert instant_answer("same again", s) is None  # no timer lately: not about timers
+            assert instant_answer("restart the timer", s).startswith("I haven't set a timer yet.")
+            instant_answer("set a pasta timer for 12 minutes", s)
+            instant_answer("add 5 minutes to the pasta timer", s)  # changes this run, not the length to repeat
+            timers.cancel_timer("pasta")
+            assert instant_answer("same timer again", s) == "Started the pasta timer again for 12 minutes."
+            assert "pasta" in timers.timers
+            instant_answer("set a timer for 4 minutes", s)
+            timers.cancel_timer()
+            assert instant_answer("Alfred, same again please", s) == "Started the timer again for 4 minutes."
+            assert instant_answer("restart the pasta timer", s) == "Started the pasta timer again for 12 minutes."
+            assert instant_answer("redo the eggs timer", s).startswith("I haven't set an eggs timer yet.")
+            timers.last_set["at"] = time.monotonic() - 3600
+            assert instant_answer("same again", s) is None  # an hour later it means something else
+            assert instant_answer("restart the timer", s).startswith("Started the pasta timer again")  # the last one set
+        finally:
+            for t in list(timers.timers.values()):
+                t.task and t.task.cancel()
+            timers.timers.clear()
+            timers.lengths.clear()
+    asyncio.run(run())
