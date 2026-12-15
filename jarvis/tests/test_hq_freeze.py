@@ -64,3 +64,23 @@ def test_email_search_finds_the_same_addresses():
     from hq import outbox
     text = "info@cafe.co.uk or sales@my-shop.com; jo.b+1@x.ie (a@b.c) Bob@X.com"
     assert outbox.TEXT_EMAIL.findall(text) == ["info@cafe.co.uk", "sales@my-shop.com", "jo.b+1@x.ie", "Bob@X.com"]
+
+
+def test_page_checks_stay_fast_on_long_runs():
+    """15 Dec 2026: HQ froze during Hawk's run on pages with long runs of digits or spaces."""
+    from hq import hawk_assistants as h
+    from hq import outbox
+    for junk in (" " * 200_000, "1," * 100_000, "1" * 200_000, "\n\t " * 60_000):
+        start = time.monotonic()
+        h.POSTS.search(junk)
+        h.page_emails(junk + " hello [at] cafe [dot] co.uk ")
+        outbox.emails_in(junk)
+        assert time.monotonic() - start < 5, repr(junk[:5])
+
+
+def test_worded_addresses_still_found():
+    from hq import hawk_assistants as h
+    assert "hello@cafe.co.uk" in h.page_emails("<p>hello [at] cafe [dot] co [dot] uk</p>")
+    assert "jo@shop.com" in h.page_emails("<p>Email jo at shop dot com</p>")
+    assert h.POSTS.search("1,234 Posts").groups() == ("1,234", "")
+    assert h.POSTS.search("12.5K Posts").groups() == ("12.5", "K")

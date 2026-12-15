@@ -399,8 +399,8 @@ def _cf_email(hexed: str) -> str:
 
 def emails_in(html: str) -> list[str]:
     """Every address on a page: mailto: links, plain text (also written "name [at] site.com") and Cloudflare's."""
-    text = re.sub(r"\s*[\[(]\s*at\s*[\])]\s*", "@", html, flags=re.I)
-    text = re.sub(r"\s*[\[(]\s*dot\s*[\])]\s*", ".", text, flags=re.I)
+    text = re.sub(r"\s{0,3}[\[(]\s{0,3}at\s{0,3}[\])]\s{0,3}", "@", html, flags=re.I)  # spaces capped: see WORDY_AT
+    text = re.sub(r"\s{0,3}[\[(]\s{0,3}dot\s{0,3}[\])]\s{0,3}", ".", text, flags=re.I)
     found = [m.split("?")[0] for m in re.findall(r'mailto:([^"\'>\s]+)', text, re.I)]
     found += [_cf_email(h) for h in re.findall(r'data-cfemail=["\']([0-9a-f]+)', html, re.I)]
     found += TEXT_EMAIL.findall(re.sub(r"<[^>]+>", " ", text))
