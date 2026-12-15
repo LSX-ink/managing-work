@@ -353,7 +353,7 @@ async def check_companies(ctx, limit: int = 8) -> int:
 
 
 def limited_companies(brain) -> set:
-    return {int(k[3:]) for k, v in brain.facts().items() if k.startswith("ch.") and v and k[3:].isdigit()}
+    return {int(k[3:]) for k, v in brain.facts("ch.").items() if v and k[3:].isdigit()}  # only the ch. facts: 15 Dec
 
 
 async def email_for(ctx, p: dict) -> str:
@@ -399,8 +399,8 @@ def _cf_email(hexed: str) -> str:
 
 def emails_in(html: str) -> list[str]:
     """Every address on a page: mailto: links, plain text (also written "name [at] site.com") and Cloudflare's."""
-    text = re.sub(r"\s*[\[(]\s*at\s*[\])]\s*", "@", html, flags=re.I)
-    text = re.sub(r"\s*[\[(]\s*dot\s*[\])]\s*", ".", text, flags=re.I)
+    text = re.sub(r"\s{0,3}[\[(]\s{0,3}at\s{0,3}[\])]\s{0,3}", "@", html, flags=re.I)  # spaces capped: see WORDY_AT
+    text = re.sub(r"\s{0,3}[\[(]\s{0,3}dot\s{0,3}[\])]\s{0,3}", ".", text, flags=re.I)
     found = [m.split("?")[0] for m in re.findall(r'mailto:([^"\'>\s]+)', text, re.I)]
     found += [_cf_email(h) for h in re.findall(r'data-cfemail=["\']([0-9a-f]+)', html, re.I)]
     found += TEXT_EMAIL.findall(re.sub(r"<[^>]+>", " ", text))
