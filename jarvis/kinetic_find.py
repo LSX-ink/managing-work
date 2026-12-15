@@ -536,9 +536,10 @@ async def audit_url(http: httpx.AsyncClient, url: str) -> dict:
         if kind and "html" not in kind:
             return down(final, "The address doesn't open a web page.")
         seconds = time.monotonic() - start
-        result = score_page(final, markup, seconds, len(markup.encode("utf-8", "ignore")),
-                            urlparse(final).scheme == "https", st.today().year)
-        store = shopify_check(markup, headers, final)
+        # 11 Dec 2026: reading a big page (up to 3 MB) runs in a side thread so HQ keeps answering meanwhile
+        result = await asyncio.to_thread(score_page, final, markup, seconds, len(markup.encode("utf-8", "ignore")),
+                                         urlparse(final).scheme == "https", st.today().year)
+        store = await asyncio.to_thread(shopify_check, markup, headers, final)
         if store["maybe"] and await products_json(http, final):  # only a backup signal
             store.update({"is_shopify": True, "via": "products.json"})
         return apply_store(result, store) if store["is_shopify"] else result
