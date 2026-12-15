@@ -32,6 +32,17 @@ class Brain:
         self._listeners: list = []
         with self._db() as db:
             db.executescript(SCHEMA)
+        # 15 Dec 2026: HQ froze while reading facts. Wren, the builders and the watchdog open this file from their
+        # own processes, and in the old journal mode a writer there made every HQ read wait (up to 10 s each). In WAL
+        # mode readers and a writer don't block each other. The setting is stored in the file, so all of them get it.
+        try:
+            db = sqlite3.connect(self.path, timeout=10)
+            try:
+                db.execute("PRAGMA journal_mode=WAL")
+            finally:
+                db.close()
+        except sqlite3.Error:
+            pass  # another process is busy with it: the next start tries again
 
     def _db(self) -> sqlite3.Connection:
         db = sqlite3.connect(self.path, timeout=10)

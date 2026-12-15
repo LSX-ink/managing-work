@@ -147,6 +147,7 @@ async def kite(ctx, limit: int) -> dict:
     for p in outbox.candidates(s, outbox.limited_companies(b)):
         if looked >= limit:
             break
+        await asyncio.sleep(0)  # 15 Dec 2026: hundreds of leads are skipped before one is dug; let HQ answer meanwhile
         pid, site = p["id"], p.get("website") or ""
         skip = b.get(f"skip.{pid}")
         if not site or b.get(f"email.{pid}") or b.get(f"kite.tried.{pid}") or (skip and skip != NO_EMAIL) or \

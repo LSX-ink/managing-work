@@ -353,7 +353,7 @@ async def check_companies(ctx, limit: int = 8) -> int:
 
 
 def limited_companies(brain) -> set:
-    return {int(k[3:]) for k, v in brain.facts().items() if k.startswith("ch.") and v and k[3:].isdigit()}
+    return {int(k[3:]) for k, v in brain.facts("ch.").items() if v and k[3:].isdigit()}  # only the ch. facts: 15 Dec
 
 
 async def email_for(ctx, p: dict) -> str:
