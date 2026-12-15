@@ -64,3 +64,78 @@ def test_email_search_finds_the_same_addresses():
     from hq import outbox
     text = "info@cafe.co.uk or sales@my-shop.com; jo.b+1@x.ie (a@b.c) Bob@X.com"
     assert outbox.TEXT_EMAIL.findall(text) == ["info@cafe.co.uk", "sales@my-shop.com", "jo.b+1@x.ie", "Bob@X.com"]
+
+
+def test_page_checks_stay_fast_on_long_runs():
+    """15 Dec 2026: HQ froze during Hawk's run on pages with long runs of digits or spaces."""
+    from hq import hawk_assistants as h
+    from hq import outbox
+    for junk in (" " * 200_000, "1," * 100_000, "1" * 200_000, "\n\t " * 60_000):
+        start = time.monotonic()
+        h.POSTS.search(junk)
+        h.page_emails(junk + " hello [at] cafe [dot] co.uk ")
+        outbox.emails_in(junk)
+        assert time.monotonic() - start < 5, repr(junk[:5])
+
+
+def test_worded_addresses_still_found():
+    from hq import hawk_assistants as h
+    assert "hello@cafe.co.uk" in h.page_emails("<p>hello [at] cafe [dot] co [dot] uk</p>")
+    assert "jo@shop.com" in h.page_emails("<p>Email jo at shop dot com</p>")
+    assert h.POSTS.search("1,234 Posts").groups() == ("1,234", "")
+    assert h.POSTS.search("12.5K Posts").groups() == ("12.5", "K")
+
+
+def test_long_freeze_gets_more_entries_up_to_a_cap(tmp_path):
+    loop = asyncio.new_event_loop()
+    try:
+        rec = freeze.FreezeRecorder(loop, tmp_path, frozen_after=0)
+        rec.last_answer -= 5
+        assert rec.check() is not None
+        assert rec.check() is None  # too soon for another
+        for _ in range(10):
+            rec.next_at = 0  # as if AGAIN_EVERY had passed
+            rec.check()
+        assert rec.entries == freeze.MAX_ENTRIES
+        log = (tmp_path / freeze.LOG_NAME).read_text(encoding="utf-8")
+        assert log.count("HQ frozen") == freeze.MAX_ENTRIES
+    finally:
+        loop.close()
+
+
+def test_report_shows_busy_worker_threads(tmp_path):
+    stop = threading.Event()
+
+    def busy_worker():
+        while not stop.is_set():
+            sum(range(1000))
+
+    t = threading.Thread(target=busy_worker, name="page-check")
+    t.start()
+    try:
+        time.sleep(0.05)
+        others = freeze.other_stacks(threading.get_ident())
+    finally:
+        stop.set()
+        t.join()
+    assert "Thread page-check" in others and "busy_worker" in others
+    assert "Other busy threads" in freeze.report("s\n", 61, [], others=others)
+
+
+def test_brain_uses_wal_so_other_processes_dont_block_reads(tmp_path):
+    import sqlite3
+    from hq.brain import Brain
+    b = Brain(tmp_path / "brain.db")
+    b.set("ch.12", True)
+    b.set("other", 1)
+    db = sqlite3.connect(tmp_path / "brain.db")
+    assert db.execute("PRAGMA journal_mode").fetchone()[0].lower() == "wal"
+    db.execute("BEGIN EXCLUSIVE")  # another process mid-write: in the old mode this locked readers out
+    db.execute("INSERT INTO facts (key, value, ts) VALUES ('x', '1', 0)")
+    start = time.monotonic()
+    assert b.get("other") == 1  # read straight away, not after the writer's 10 s
+    assert time.monotonic() - start < 1
+    db.rollback()
+    db.close()
+    from hq import outbox
+    assert outbox.limited_companies(b) == {12}

@@ -78,8 +78,11 @@ KITE_LINK = re.compile(r'href=["\']([^"\'#]*(?:contact|about|get-in-touch|enquir
 COMMON_PATHS = ("/contact", "/contact-us", "/about", "/about-us")
 FB_LINK = re.compile(r"(?:facebook|fb)\.com/(?!sharer|share|dialog|plugins|tr\b|events|groups|photo|watch)"
                      r"([A-Za-z0-9.\-]{3,80})", re.I)
-WORDY_AT = re.compile(r"\s*[\[({]?\s*\b(?:at)\b\s*[\])}]?\s*(?=[a-z0-9-]+\s*[\[({]?\s*(?:dot|\.)\b)", re.I)
-WORDY_DOT = re.compile(r"\s*[\[({]?\s*\bdot\b\s*[\])}]?\s*", re.I)
+# 15 Dec 2026: spaces are capped at 3 ({0,3}): with open-ended \s* runs a page with a long stretch of spaces took
+# minutes, holding HQ frozen (the same for POSTS and outbox.emails_in)
+WORDY_AT = re.compile(r"\s{0,3}[\[({]?\s{0,3}\b(?:at)\b\s{0,3}[\])}]?\s{0,3}"
+                      r"(?=[a-z0-9-]+\s{0,3}[\[({]?\s{0,3}(?:dot|\.)\b)", re.I)
+WORDY_DOT = re.compile(r"\s{0,3}[\[({]?\s{0,3}\bdot\b\s{0,3}[\])}]?\s{0,3}", re.I)
 
 
 def page_emails(text: str) -> list[str]:
@@ -144,6 +147,7 @@ async def kite(ctx, limit: int) -> dict:
     for p in outbox.candidates(s, outbox.limited_companies(b)):
         if looked >= limit:
             break
+        await asyncio.sleep(0)  # 15 Dec 2026: hundreds of leads are skipped before one is dug; let HQ answer meanwhile
         pid, site = p["id"], p.get("website") or ""
         skip = b.get(f"skip.{pid}")
         if not site or b.get(f"email.{pid}") or b.get(f"kite.tried.{pid}") or (skip and skip != NO_EMAIL) or \
@@ -214,7 +218,7 @@ async def falcon(ctx, limit: int) -> dict:
 # ---------------------------------------------------------------- Owl, Instagram Scout
 
 TAKEN_AT = re.compile(r'"taken_at(?:_timestamp)?"\s*:\s*(\d{9,11})')
-POSTS = re.compile(r'([\d.,]+)\s*([KkMm]?)\s+Posts\b')
+POSTS = re.compile(r'(?<![\d.,])([\d.,]{1,15})\s*([KkMm]?)\s+Posts\b')  # one try per number, not per digit
 
 
 def handle_of(text: str) -> str:
