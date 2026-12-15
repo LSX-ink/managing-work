@@ -1448,6 +1448,7 @@ async def _send_first(ctx: Ctx) -> str:
             return said
         free_said = said
     for p in outbox.candidates(s, outbox.limited_companies(b)):  # 2. a first email to the best fresh lead we can email
+        await asyncio.sleep(0)  # 15 Dec 2026: thousands of leads are skipped before one is sent; let HQ answer meanwhile
         if b.get(f"skip.{p['id']}"):
             continue
         if is_barber(p) and not barber_allowed(b):  # not skipped for good: their turn comes after 11 non-barbers
