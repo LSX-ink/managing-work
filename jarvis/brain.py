@@ -439,6 +439,9 @@ _ADD_TIMER = re.compile(_NAME + r"(?P<way>add|put|take|knock) (?:another )?" + _
 _PAUSE_TIMER = re.compile(_NAME + r"(?:pause|hold|freeze) (?:the |my )?(?:" + _LABEL + r" )?timer" + _END, re.I)
 _RESUME_TIMER = re.compile(_NAME + r"(?:(?:resume|unpause|un-pause|continue|carry on with) (?:the |my )?(?:" + _LABEL + r" )?timer"
                            r"|(?:start|put) (?:the |my )?(?:" + _LABEL.replace("<label>", "<label2>") + r" )?timer (?:going )?(?:again|back on))" + _END, re.I)
+_REPEAT_TIMER = re.compile(_NAME + r"(?:(?:restart|repeat|redo|reset) (?:the |that |my )?(?:" + _LABEL + r" )?timer|(?:the )?same timer again"
+                           r"|(?:set|do) (?:that|the same|the|my) (?:" + _LABEL.replace("<label>", "<label2>") + r" )?timer again|another one of (?:those|them)"
+                           r"|(?:set |do )?(?:the )?same (?:one )?again)" + _END, re.I)
 _TIMER_COUNT = re.compile(_NAME + r"(?:how many timers (?:do I have|are (?:there )?(?:running|on|set|going))(?: running)?|what timers (?:do I have|are (?:running|on|set))(?: running)?)" + _END, re.I)
 
 
@@ -2922,6 +2925,9 @@ def _timer_answer(said: str, settings: Settings) -> str | None:
         return timers.cancel_timer()
     if (m := _PAUSE_TIMER.match(said)) and (m.group("label") or "").lower() not in _NOT_LABELS:
         return timers.pause_timer(m.group("label") or "")
+    if (m := _REPEAT_TIMER.match(said)) and (label := m.group("label") or m.group("label2") or "").lower() not in _NOT_LABELS \
+            and ("timer" in said.lower() or time.monotonic() - timers.last_set["at"] < 1800):  # "same again" only soon after a timer
+        return timers.repeat_timer(settings, label)
     if (m := _RESUME_TIMER.match(said)) and (label := m.group("label") or m.group("label2") or "").lower() not in _NOT_LABELS:
         return timers.resume_timer(settings, label)
     if m := _TIMER_COUNT.match(said):
