@@ -606,6 +606,50 @@ def _move_reminder(said: str, settings: Settings, now: dt.datetime | None = None
     return f"Moved it to {reminders.spoken_time(at, now)}: {hit['text']}."
 
 
+_EVERY = (r"(?P<rep>every ?day|every morning|every evening|every night|daily|every weekday|on weekdays|weekdays|each day"
+          r"|every (?P<wd>monday|tuesday|wednesday|thursday|friday|saturday|sunday)|on (?P<wd2>monday|tuesday|wednesday|thursday|friday|saturday|sunday)s)")
+_WHAT = r"(?:to |that |about )(?P<what>.+?)"
+_REMIND_EVERY = [re.compile(_NAME + r"remind me " + _EVERY + r" at (?:" + _CLOCK + r") " + _WHAT + _END, re.I),
+                 re.compile(_NAME + r"remind me " + _WHAT + r",? " + _EVERY + r" at (?:" + _CLOCK + r")" + _END, re.I),
+                 re.compile(_NAME + r"remind me " + _WHAT + r",? at (?:" + _CLOCK + r") " + _EVERY + _END, re.I),
+                 re.compile(_NAME + _EVERY + r" at (?:" + _CLOCK + r"),? remind me " + _WHAT + _END, re.I)]
+
+
+def _repeating_reminder(said: str, settings: Settings, now: dt.datetime | None = None) -> str | None:
+    """'Remind me every day at 8 am to take my tablets', 'remind me to put the bins out every Monday at 7 pm',
+    'remind me every weekday at 9 to check the post': a reminder that comes back."""
+    m = next((m for p in _REMIND_EVERY if (m := p.match(said))), None)
+    if not m:
+        return None
+    if m.group("h24"):
+        hour, minute = int(m.group("h24")), int(m.group("m24"))
+    else:
+        hour, minute = int(m.group("h")), int(m.group("m") or 0)
+        if not 1 <= hour <= 12 or minute > 59:
+            return "That isn't a time I recognise."
+        hour = hour % 12 + (12 if m.group("ap").lower().startswith("p") else 0)
+    now = (now or dt.datetime.now()).replace(second=0, microsecond=0)
+    at = now.replace(hour=hour, minute=minute)
+    rep = m.group("rep").lower()
+    day = (m.group("wd") or m.group("wd2") or "").lower()
+    if day:
+        repeat = "weekly"
+        at += dt.timedelta(days=(_WEEKDAYS.index(day) - now.weekday()) % 7)
+        if at <= now:
+            at += dt.timedelta(days=7)
+    else:
+        repeat = "weekdays" if "weekday" in rep else "daily"
+        while at <= now or (repeat == "weekdays" and at.weekday() >= 5):
+            at += dt.timedelta(days=1)
+    try:
+        said_back = reminders.add(settings, at.strftime("%Y-%m-%d %H:%M"), m.group("what").strip(), repeat=repeat, now=now)
+    except ValueError as exc:
+        return str(exc)
+    if day:
+        said_back = said_back.replace(", and every week after", f", and every {day.capitalize()} after")
+    return said_back.replace("remind them", "remind you")
+
+
 def _more_reminders(said: str, settings: Settings) -> str | None:
     """'Remind me at 7 pm to call Mum', 'remind me on Friday at 9 am to pay rent', 'remind me in 3 days to…',
     'what's my next reminder?', 'what reminders do I have?' and 'cancel the reminder about the bins'."""
@@ -613,6 +657,8 @@ def _more_reminders(said: str, settings: Settings) -> str | None:
         return found
     if (moved := _move_reminder(said, settings)) is not None:
         return moved
+    if (every := _repeating_reminder(said, settings)) is not None:
+        return every
     if m := _REMIND_AT.match(said):
         return _clock_reminder(m, settings)
     if m := _REMIND_DAYS.match(spoken_numbers(said)):
