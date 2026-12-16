@@ -1711,3 +1711,27 @@ def test_same_timer_again_restarts_the_last_length():
             timers.timers.clear()
             timers.lengths.clear()
     asyncio.run(run())
+
+
+def test_repeating_reminders_by_voice(tmp_path):
+    import datetime as dt
+    import brain
+    import reminders
+    from brain import instant_answer
+    s = Settings(speech_lang="en-GB", memory_dir=str(tmp_path))
+    said = instant_answer("Alfred, remind me every day at 8 am to take my tablets", s)
+    assert said.startswith("I'll remind you ") and said.endswith("at 08:00, and every day after: take my tablets.")
+    assert instant_answer("remind me to put the bins out every Monday at 7 pm", s).endswith(", and every Monday after: put the bins out.")
+    assert instant_answer("remind me to check the post at 9:30 am every weekday", s).endswith("at 09:30, and every weekday after: check the post.")
+    assert instant_answer("every morning at 7 am, remind me to stretch", s).endswith("at 07:00, and every day after: stretch.")
+    assert instant_answer("remind me on Sundays at 18:00 to plan the week", s).endswith(", and every Sunday after: plan the week.")
+    assert instant_answer("remind me every day at 13 pm to eat", s) == "That isn't a time I recognise."
+    found = {r["text"]: r for r in reminders.load(s)}
+    assert {r["repeat"] for r in found.values()} == {"daily", "weekly", "weekdays"}
+    assert reminders.parse_when(found["put the bins out"]["at"]).weekday() == 0
+    assert reminders.parse_when(found["plan the week"]["at"]).weekday() == 6
+    assert reminders.parse_when(found["check the post"]["at"]).weekday() < 5
+    # the first time is the next one to come: Saturday evening, a weekday reminder starts on Monday
+    sat = dt.datetime(2026, 12, 19, 20, 0)
+    assert "Monday 21 December at 09:30, and every weekday after" in brain._repeating_reminder("remind me every weekday at 9:30 am to work", s, sat)
+    assert "tomorrow at 08:00, and every day after" in brain._repeating_reminder("remind me every day at 8 am to walk", s, sat)
