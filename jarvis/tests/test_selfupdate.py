@@ -67,3 +67,89 @@ def test_a_taken_port_or_a_failed_start_never_loops(tmp_path, monkeypatch, capsy
     monkeypatch.setattr(sys, "argv", ["server.py"])
     assert selfupdate.supervise(str(script), "127.0.0.1", port) == 3  # uvicorn's "couldn't start": no restart
     assert runs.read_text() == "x"
+
+
+def _fake(tmp_path, codes):
+    """A fake server that exits with each code in turn, recording each run."""
+    runs = tmp_path / "runs.txt"
+    script = tmp_path / "fake_server.py"
+    script.write_text(
+        "import sys, pathlib\n"
+        f"p = pathlib.Path({str(runs)!r})\n"
+        "n = len(p.read_text()) if p.exists() else 0\n"
+        "p.write_text((p.read_text() if p.exists() else '') + 'x')\n"
+        f"sys.exit({list(codes)!r}[n])\n")
+    return script, runs
+
+
+def test_a_crash_starts_alfred_again_and_leaves_a_note(tmp_path, monkeypatch):
+    script, runs = _fake(tmp_path, [1, 0])
+    waits = []
+    monkeypatch.setattr(sys, "argv", ["server.py"])
+    monkeypatch.setattr(selfupdate.time, "sleep", waits.append)
+    monkeypatch.setattr(selfupdate, "port_taken", lambda h, p: False)
+    assert selfupdate.supervise(str(script)) == 0
+    assert runs.read_text() == "xx" and waits == [selfupdate.CRASH_WAITS[0]]
+    note = selfupdate.take_note(tmp_path)
+    assert "crashed at" in note and "restarted myself" in note
+    assert selfupdate.take_note(tmp_path) == ""  # said once only
+
+
+def test_too_many_crashes_in_a_row_stop_for_good(tmp_path, monkeypatch, capsys):
+    script, runs = _fake(tmp_path, [1] * 20)
+    monkeypatch.setattr(sys, "argv", ["server.py"])
+    monkeypatch.setattr(selfupdate.time, "sleep", lambda s: None)
+    monkeypatch.setattr(selfupdate, "port_taken", lambda h, p: False)
+    assert selfupdate.supervise(str(script)) == 1
+    assert len(runs.read_text()) == selfupdate.MAX_CRASHES + 1
+    assert "staying stopped" in capsys.readouterr().out
+
+
+class _Stuck:
+    """A child process that never exits by itself."""
+
+    def __init__(self):
+        self.killed = False
+
+    def wait(self, timeout=None):
+        if self.killed:
+            return -9
+        if timeout is None:
+            raise AssertionError("would wait forever")
+        raise selfupdate.subprocess.TimeoutExpired("server", timeout)
+
+    def kill(self):
+        self.killed = True
+
+
+def test_a_frozen_server_is_stopped_so_it_can_start_again(monkeypatch):
+    clock = {"now": 0.0}
+    monkeypatch.setattr(selfupdate.time, "monotonic", lambda: clock["now"])
+    child = _Stuck()
+    answers = iter([True, True, False, False, False, False, False])
+
+    def alive(host, port):
+        clock["now"] += 30
+        return next(answers)
+
+    def wait(timeout=None):
+        clock["now"] += 0
+        return _Stuck.wait(child, timeout)
+
+    child.wait = wait
+    code = selfupdate.wait_or_unfreeze(child, "127.0.0.1", 8340, freeze_after=60, every=0, grace=0, alive=alive)
+    assert code == selfupdate.FROZEN and child.killed
+
+
+def test_answers_counts_any_reply_as_alive():
+    import socket
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    assert selfupdate.answers("127.0.0.1", port, timeout=1) is False  # nothing listening
+    assert selfupdate.wait_or_unfreeze(type("C", (), {"wait": lambda self, timeout=None: 0})(), "h", 1, 0) == 0
+
+
+def test_freeze_note_says_he_stopped_answering(tmp_path):
+    selfupdate.leave_note(tmp_path, frozen=True)
+    assert selfupdate.take_note(tmp_path).startswith("Heads-up: I stopped answering at ")

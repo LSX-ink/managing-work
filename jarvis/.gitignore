@@ -29,3 +29,4 @@ hq/premium/full_check.json
 hq/stays/_stays_build_run.py
 hq/stays/*_before_*.py
 hq/static/v4_before_*.html
+.alfred-restarted

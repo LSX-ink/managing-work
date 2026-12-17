@@ -333,7 +333,8 @@ async def watch_relay(settings: Settings, announce: Announce, retry: float = 10.
 
 PUSH_FILE = ROOT / ".phone-push-topic"  # the private address Alfred posts to; git ignores it
 PUSH_TITLES = {"briefing": "Morning briefing", "instagram": "Instagram reply", "email": "New email",
-               "sales": "Follow-ups due", "mockup": "Mock-up ready", "dms": "Today's Instagram DMs", "dm": "Instagram DM to send", "health": "Alfred health check", "weekly": "Weekly report"}
+               "sales": "Follow-ups due", "mockup": "Mock-up ready", "dms": "Today's Instagram DMs", "dm": "Instagram DM to send", "health": "Alfred health check", "weekly": "Weekly report",
+               "timer": "Reminder", "content": "Post day", "helper": "Alfred"}
 PUSH_MAX_CHARS = 3500  # ntfy keeps messages up to 4,096 bytes
 
 
@@ -375,6 +376,14 @@ def dashboard_url() -> str:
 def pushes(settings: Settings, kind: str) -> bool:
     """True for the kinds of heads-up that go to the phone too."""
     return settings.phone_push and kind in {k.strip() for k in settings.phone_push_kinds.split(",")}
+
+
+AWAY_SKIP = {"phone"}  # call alerts come from the phone itself: no point sending them back to it
+
+
+def away_pushes(settings: Settings, kind: str = "") -> bool:
+    """True when, with no Alfred page open, this kind of heads-up should go to the phone instead of waiting."""
+    return settings.phone_push and settings.away_push and kind not in AWAY_SKIP
 
 
 async def push(settings: Settings, text: str, kind: str, transport=None, topic_file: Path | None = None) -> bool:

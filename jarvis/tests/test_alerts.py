@@ -343,3 +343,38 @@ async def test_the_days_dms_reach_the_phone_one_by_one(monkeypatch):
     assert sent[0][0] == "dms" and "2 Instagram DMs" in sent[0][1] and "Kamo Barbers, No Handle Cuts" in sent[0][1]
     assert sent[1] == ("dm", "Send to @kamo (Kamo Barbers):\n\nHi Kamo team")
     assert sent[2][1].startswith('Send to search "No Handle Cuts" on Instagram')
+
+
+def test_away_from_the_hud_heads_ups_go_to_the_phone(monkeypatch):
+    on = Settings(phone_push=True, away_push=True)
+    assert alerts.away_pushes(on, "timer") and alerts.away_pushes(on, "content")
+    assert not alerts.away_pushes(on, "phone")  # call alerts came from the phone
+    assert not alerts.away_pushes(Settings(phone_push=True, away_push=False), "timer")
+    assert not alerts.away_pushes(Settings(phone_push=False, away_push=True), "timer")
+
+
+def test_server_counts_away_only_after_a_while_with_no_page(monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    from fastapi.testclient import TestClient
+
+    import server
+
+    monkeypatch.setattr(server.alerts, "away_pushes", lambda settings, kind="": kind != "phone")
+    pushed = []
+
+    async def fake_push(settings, text, kind, *a, **k):
+        pushed.append((kind, text))
+        return True
+
+    monkeypatch.setattr(server.alerts, "push", fake_push)
+    with TestClient(server.app) as client:
+        assert not server.away(server.app) and not server.reachable(server.app)  # just started: HUD may be opening
+        server.app.state.last_page -= server.AWAY_AFTER + 1
+        assert server.away(server.app) and server.reachable(server.app)
+        client.portal.call(server.announce, server.app, "Sir, a reminder: bins.", "timer")
+        client.portal.call(server.asyncio.sleep, 0.05)
+        assert ("timer", "Sir, a reminder: bins.") in pushed
+        with client.websocket_connect("/ws", headers={"origin": "http://testserver"}) as ws:
+            ws.receive_json()
+            assert not server.away(server.app) and server.reachable(server.app)
+        assert not server.away(server.app)  # the page only just closed
