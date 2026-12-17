@@ -47,6 +47,11 @@ class Settings:
     auto_learn: bool = _bool("JARVIS_AUTO_LEARN", True)  # notes lasting rules, clients and prices by himself
     alfred_mem_port: int = int(os.getenv("JARVIS_ALFRED_MEM_PORT", "37778"))  # not 37777: that's Claude Code's
     auto_restart: bool = _bool("JARVIS_AUTO_RESTART", True)  # restart by itself when its code changes (git pull)
+    # ...and when he crashes, or stops answering for this many minutes (0 turns the freeze check off)
+    freeze_minutes: float = float(os.getenv("JARVIS_FREEZE_MINUTES", "3") or 3)
+    # With no Alfred page open for a couple of minutes, reminders and every heads-up go to your phone instead of
+    # waiting for you to open the HUD (needs phone push on)
+    away_push: bool = _bool("JARVIS_AWAY_PUSH", True)
     omniroute_wait: float = float(os.getenv("JARVIS_OMNIROUTE_WAIT", "8") or 8)  # seconds to wait for the free AI to start
     omniroute_first: bool = _bool("JARVIS_OMNIROUTE_FIRST", False)  # on: OmniRoute first, Claude when it fails
     effort: str = os.getenv("JARVIS_EFFORT", "low")
