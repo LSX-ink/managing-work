@@ -1735,3 +1735,27 @@ def test_repeating_reminders_by_voice(tmp_path):
     sat = dt.datetime(2026, 12, 19, 20, 0)
     assert "Monday 21 December at 09:30, and every weekday after" in brain._repeating_reminder("remind me every weekday at 9:30 am to work", s, sat)
     assert "tomorrow at 08:00, and every day after" in brain._repeating_reminder("remind me every day at 8 am to walk", s, sat)
+
+
+def test_finding_one_reminder_by_what_it_is_for(tmp_path):
+    import datetime as dt
+    import reminders
+    from brain import _find_reminder, instant_answer
+    s = Settings(speech_lang="en-GB", memory_dir=str(tmp_path))
+    now = dt.datetime(2026, 12, 17, 9, 0)
+    reminders.add(s, "2026-12-17 19:30", "put the bins out", repeat="weekly", now=now)
+    reminders.add(s, "2026-12-18 10:00", "call Mum", now=now)
+    reminders.add(s, "2026-12-21 15:00", "dentist appointment", now=now)
+    reminders.add(s, "2026-12-18 07:00", "Your alarm", now=now)
+    assert _find_reminder("Alfred, when's my reminder about the bins?", s, now) == "put the bins out, today at 19:30, repeating weekly."
+    assert _find_reminder("what time is the dentist reminder", s, now) == "dentist appointment, Monday 21 December at 15:00."
+    assert _find_reminder("have I got a reminder to call Mum?", s, now) == "Yes: call Mum, tomorrow at 10:00."
+    assert _find_reminder("did I set a reminder for the vet", s, now) == "No, there's no reminder about the vet."
+    assert _find_reminder("when is my reminder about the cat", s, now) == "I can't find a reminder about the cat."
+    assert _find_reminder("do I have a reminder about alarm", s, now) == "No, there's no reminder about alarm."
+    reminders.add(s, "2026-12-17 12:00", "call the bank", now=now)
+    assert _find_reminder("do I have any reminders to call", s, now) == "Yes: 2 reminders match: call the bank, today at 12:00; call Mum, tomorrow at 10:00."
+    assert _find_reminder("when's my next reminder", s, now) is None
+    assert _find_reminder("remind me at 7 pm to call Mum", s, now) is None
+    assert instant_answer("when's the bins reminder?", s).startswith("put the bins out, ")
+    assert instant_answer("when's my next reminder?", s).startswith("Your next reminder is ")
