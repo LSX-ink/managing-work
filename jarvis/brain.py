@@ -550,6 +550,36 @@ _MOVE_BY = re.compile(_NAME + r"(?:(?P<dir>push|put|move|bring|knock) " + _WHICH
 _FILLER_WORDS = {"the", "my", "a", "an", "to", "about", "for"}
 
 
+_FIND_REMINDER = re.compile(_NAME + r"(?:when(?:'s| is| does) " + _WHICH_REMINDER + r"(?: set for| due| going off| go off)?"
+                            r"|what time(?:'s| is) " + _WHICH_REMINDER.replace("w1", "w3").replace("w2", "w4") +
+                            r"|(?:have I got|do I have|did I set|is there) (?:a |any )?reminders? (?:about|to|for) (?P<w5>.+?))" + _END, re.I)
+
+
+def _find_reminder(said: str, settings: Settings, now: dt.datetime | None = None) -> str | None:
+    """'When's my reminder about the bins?', 'what time is the dentist reminder?', 'have I got a reminder to call Mum?'
+    and 'did I set a reminder for the dentist?': says when it goes off without reading out the whole list."""
+    m = _FIND_REMINDER.match(said)
+    if not m:
+        return None
+    words = next(g for g in (m.groupdict().get(k) for k in ("w1", "w2", "w3", "w4", "w5")) if g)
+    wanted = [w for w in re.findall(r"\w+", words.lower()) if w not in _FILLER_WORDS]
+    if not wanted or wanted == ["next"]:
+        return None  # "when's my next reminder" has its own answer
+    hits = sorted((r for r in reminders.load(settings) if not r["text"].startswith(ALARM)
+                   and all(w in r["text"].lower() for w in wanted)), key=lambda r: r["at"])
+    if not hits:
+        return f"No, there's no reminder about {words.strip()}." if m["w5"] else f"I can't find a reminder about {words.strip()}."
+    now = now or dt.datetime.now()
+    said_ones = []
+    for r in hits[:3]:
+        extra = "" if r.get("repeat", "once") == "once" else f", repeating {r['repeat']}"
+        said_ones.append(f"{r['text']}, {reminders.spoken_time(reminders.parse_when(r['at']), now)}{extra}")
+    lead = "Yes: " if m["w5"] else ""
+    if len(hits) == 1:
+        return f"{lead}{said_ones[0]}."
+    return f"{lead}{len(hits)} reminders match: " + "; ".join(said_ones) + "."
+
+
 def _move_reminder(said: str, settings: Settings, now: dt.datetime | None = None) -> str | None:
     """'Move my reminder about the bins to 8 pm', 'change the dentist reminder to tomorrow',
     'push my reminder about the oven back 10 minutes', 'bring the bins reminder forward an hour'.
@@ -657,6 +687,8 @@ def _more_reminders(said: str, settings: Settings) -> str | None:
         return found
     if (moved := _move_reminder(said, settings)) is not None:
         return moved
+    if (where := _find_reminder(said, settings)) is not None:
+        return where
     if (every := _repeating_reminder(said, settings)) is not None:
         return every
     if m := _REMIND_AT.match(said):
