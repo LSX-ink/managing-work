@@ -474,7 +474,11 @@ _REMIND_AT = re.compile(_NAME + r"(?:remind me " + _DAY + r"at (?:" + _CLOCK + r
                         r" (?:to |that |about )(?P<what>.+?))" + _END, re.I)
 _LIST_REMINDERS = re.compile(_NAME + r"(?:what reminders (?:do I have|have I got|are (?:there|set))|what are my reminders|"
                              r"(?:list|read|tell me) (?:all )?my reminders|(?:do I have )?any reminders)" + _END, re.I)
-_CANCEL_REMINDER = re.compile(_NAME + r"(?:cancel|delete|remove) (?:the |my )?reminder (?:to |about |for )(?P<words>.+?)" + _END, re.I)
+_CANCEL_REMINDER = re.compile(_NAME + r"(?:(?:cancel|delete|remove|scrap|get rid of) (?:the |my )?(?:reminder (?:to |about |for )(?P<words>.+?)|(?P<words2>[a-z' ]+?) reminder)"
+                              r"|I (?:don'?t|do not) need (?:the |my )?(?:reminder (?:to |about |for )(?P<words3>.+?)|(?P<words4>[a-z' ]+?) reminder)(?: any ?more)?)" + _END, re.I)
+_REMINDER_UNDO = re.compile(_NAME + r"(?:undo that|undo|(?:bring|put) (?:it|that|them|the reminders?|my reminders?) back|"
+                            r"I didn'?t mean (?:that|to cancel (?:it|that|the reminders?))|un ?cancel (?:it|that|the reminders?))" + _END, re.I)
+_CANCELLED_REMINDERS: dict = {"items": [], "at": float("-inf")}  # so "undo that" can bring a cancelled reminder back
 
 
 def _clock_reminder(m: re.Match, settings: Settings) -> str:
@@ -710,8 +714,49 @@ def _more_reminders(said: str, settings: Settings) -> str | None:
     if _LIST_REMINDERS.match(said):
         return reminders.listing(settings)
     if m := _CANCEL_REMINDER.match(said):
-        return reminders.cancel(settings, m.group("words"))
+        return _cancel_reminder(settings, next(g for g in (m["words"], m["words2"], m["words3"], m["words4"]) if g))
+    if _REMINDER_UNDO.match(said):
+        return _uncancel_reminder(settings)
     return None
+
+
+def _cancel_reminder(settings: Settings, words: str) -> str:
+    """'Cancel the reminder about the bins', 'cancel the dentist reminder' or 'I don't need the bins reminder any more'.
+    What goes is kept for 10 minutes so "undo that" can put it back."""
+    wanted = [w for w in re.findall(r"\w+", words.lower()) if w not in _FILLER_WORDS] or re.findall(r"\w+", words.lower())
+    found = reminders.load(settings)
+    gone = [r for r in found if wanted and all(w in r["text"].lower() for w in wanted)]
+    if not gone:
+        return "No reminder matches that. " + reminders.listing(settings)
+    reminders.save(settings, [r for r in found if r not in gone])
+    _CANCELLED_REMINDERS.update(items=gone, at=time.monotonic())
+    return "Cancelled: " + "; ".join(r["text"] for r in gone) + '. Say "undo that" if you didn\'t mean it.'
+
+
+def _uncancel_reminder(settings: Settings, now: dt.datetime | None = None) -> str | None:
+    """'Undo that' within 10 minutes of cancelling a reminder puts it back, unless a shopping list clear or a
+    ticked-off job came after it (those have their own "undo that"). A one-off whose time has passed is not put back."""
+    stamp = _CANCELLED_REMINDERS["at"]
+    if not _CANCELLED_REMINDERS["items"] or time.monotonic() - stamp > 600 \
+            or stamp < max(_CLEARED_SHOPPING["at"], _TICKED_TODO["at"]):
+        return None
+    now = now or dt.datetime.now()
+    back, missed = [], []
+    for r in _CANCELLED_REMINDERS["items"]:
+        when = reminders.parse_when(r["at"])
+        if r.get("repeat", "once") == "once" and when <= now:
+            missed.append(r["text"])
+        else:
+            back.append(r)
+    _CANCELLED_REMINDERS.update(items=[], at=float("-inf"))
+    if back:
+        reminders.save(settings, reminders.load(settings) + back)
+    said = ""
+    if back:
+        said = "Put back: " + "; ".join(f"{r['text']}, {reminders.spoken_time(reminders.parse_when(r['at']), now)}" for r in back) + "."
+    if missed:
+        said += (" " if said else "") + "Its time has already passed, so I didn't put back: " + "; ".join(missed) + "."
+    return said
 
 
 _ALARM_SET = re.compile(_NAME + r"(?:(?:set|make|put on|start) (?:an |my |the |a )?alarm (?:for|at) |wake me(?: up)? (?:at )?|get me up (?:at )?)"
@@ -939,10 +984,11 @@ def _shopping_answer(said: str, settings: Settings) -> str | None:
         if not n:
             return "The shopping list is already empty."
         _CLEARED_SHOPPING.update(items=shopping.items(settings), at=time.monotonic())
+        _CANCELLED_REMINDERS.update(items=[], at=float("-inf"))  # "undo that" now means this
         shopping.clear(settings)
         return f"Cleared the shopping list. That was {n} item{'s' if n != 1 else ''}. Say \"undo that\" if you didn't mean it."
     if _SHOP_UNDO.match(said) and _CLEARED_SHOPPING["items"] and time.monotonic() - _CLEARED_SHOPPING["at"] < 600 \
-            and _CLEARED_SHOPPING["at"] > _TICKED_TODO["at"]:
+            and _CLEARED_SHOPPING["at"] > max(_TICKED_TODO["at"], _CANCELLED_REMINDERS["at"]):
         back = _CLEARED_SHOPPING["items"]
         _CLEARED_SHOPPING.update(items=[], at=0.0)
         shopping.add(settings, back)
@@ -3873,10 +3919,11 @@ def _todo_answer(said: str, settings: Settings) -> str | None:
         left = todo.open_items(settings)
         ticked = [j for j in open_now if j not in left] or [job]
         _TICKED_TODO.update(jobs=[j for j in open_now if j not in left], at=time.monotonic())
+        _CANCELLED_REMINDERS.update(items=[], at=float("-inf"))  # "undo that" now means this
         tail = "That's everything done!" if not left else f"{len(left)} job{'s' if len(left) != 1 else ''} left."
         return f"Ticked off {_said_list(ticked)}. {tail}"
     if _TODO_UNDO.match(said) and _TICKED_TODO["jobs"] and time.monotonic() - _TICKED_TODO["at"] < 600 \
-            and _TICKED_TODO["at"] > _CLEARED_SHOPPING["at"]:
+            and _TICKED_TODO["at"] > max(_CLEARED_SHOPPING["at"], _CANCELLED_REMINDERS["at"]):
         back = todo.undone(settings, _TICKED_TODO["jobs"])
         _TICKED_TODO.update(jobs=[], at=0.0)
         if back:
