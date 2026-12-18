@@ -12,6 +12,8 @@ os.environ["JARVIS_NOW_PLAYING"] = "false"
 os.environ["JARVIS_CREATOR_DAILY"] = "false"
 # Nor start Alfred's Claude Mem worker.
 os.environ["JARVIS_ALFRED_MEM"] = "false"
+# Nor think out loud in the background.
+os.environ["JARVIS_THINKING"] = "false"
 # Nor learn facts with an extra model call after each turn.
 os.environ["JARVIS_AUTO_LEARN"] = "false"
 # Nor record Kinetic mock-up videos with a real browser (the video tests switch it on with fakes).

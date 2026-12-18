@@ -1,124 +1,88 @@
-from dataclasses import replace
+import asyncio
+import datetime as dt
 from types import SimpleNamespace
 
 import pytest
 
-import brain
-from brain import Brain, question_effort, request_options, turn_effort
+import thinking
+import todo
 from config import Settings
 
-SETTINGS = Settings(model="claude-opus-5", tasks_file="", enable_screen=False, effort="low", thinking="auto")
+NOON = dt.datetime(2026, 12, 18, 12, 0)
 
 
-@pytest.mark.parametrize("said", ["Thanks, Alfred", "How are you?", "Good morning", "What's the weather like?",
-                                  "Tell me a fun fact", "why?", "Play some jazz"])
-def test_small_talk_stays_quick(said):
-    assert question_effort(said) == "low"
+class Model:
+    def __init__(self, *replies):
+        self.replies = list(replies)
+        self.asked = []
+        self.messages = self
+
+    async def create(self, **opts):
+        self.asked.append(opts)
+        return SimpleNamespace(content=[SimpleNamespace(text=self.replies.pop(0))])
 
 
-@pytest.mark.parametrize("said", ["Why is the sky blue?", "Explain how a heat pump works", "Plan my week",
-                                  "Should I take the train or drive to Leeds tomorrow?"])
-def test_a_question_that_needs_some_thought_gets_medium(said):
-    assert question_effort(said) == "medium"
+def run(coro):
+    return asyncio.run(coro)
 
 
-@pytest.mark.parametrize("said", [
-    "Compare these two mortgages and tell me which is cheaper over five years",
-    "Help me debug this Python script, it crashes when it reads the file",
-    "Plan a budget for my trip to Lisbon, then put it in a spreadsheet",
-    "Research the best electric cars under 30 grand and give me the pros and cons",
-    "Can you look at my savings, work out how much I can put into my pension each month and still cover rent, "
-    "bills and food, and then tell me what that would add up to by the time I'm sixty if it grows at five percent?",
-])
-def test_multi_step_planning_code_and_money_get_high(said):
-    assert question_effort(said) == "high"
+def test_a_useful_thought_is_said_once_as_a_suggestion():
+    s = Settings()
+    todo.add(s, ["ring the bank"])
+    model = Model("You've still got 'ring the bank' open and it's lunchtime. Shall I remind you at 2?",
+                  "You've still got 'ring the bank' open, it's lunchtime. Shall I remind you at 2 then?")
+    first = run(thinking.think_once(s, model, ["Sir, new email from Jo."], NOON))
+    assert first.startswith("You've still got") and first.endswith("?")
+    sent = model.asked[0]["messages"][0]["content"]
+    assert "ring the bank" in sent and "new email from Jo" in sent and "leader" in model.asked[0]["system"]
+    assert run(thinking.think_once(s, model, [], NOON + dt.timedelta(minutes=45))) == ""  # same idea: not again
 
 
-def test_auto_raises_the_base_effort_but_never_lowers_it():
-    assert turn_effort(SETTINGS, "Thanks") == "low"
-    assert turn_effort(SETTINGS, "Why is the sky blue?") == "medium"
-    assert turn_effort(SETTINGS, "Compare these mortgages then plan my budget") == "high"
-    assert turn_effort(replace(SETTINGS, effort="medium"), "Thanks") == "medium"
-    assert turn_effort(replace(SETTINGS, effort="max"), "Thanks") == "max"  # efforts beyond high are left as set
-    assert turn_effort(SETTINGS, "[activate]\nWeather: sunny. Tasks: plan the budget, then code") == "low"  # greeting
+def test_nothing_worth_saying_stays_quiet():
+    s = Settings()
+    assert run(thinking.think_once(s, Model("NOTHING"), [], NOON)) == ""
+    assert "No thoughts" in thinking.run_tool("alfred_thinking", {"action": "recent"}, s)
 
 
-@pytest.mark.parametrize("fixed", ["low", "medium", "high"])
-def test_jarvis_thinking_fixes_the_effort(fixed):
-    s = replace(SETTINGS, thinking=fixed)
-    assert turn_effort(s, "Thanks") == fixed
-    assert turn_effort(s, "Compare these mortgages then plan my budget") == fixed
+def test_quiet_hours_off_switch_and_daily_limit():
+    s = Settings()
+    model = Model("Shall I book the alpha garage visit?", "Want me to draft notes for tomorrow's meeting?",
+                  "Should the bins reminder move later tonight?")
+    assert run(thinking.think_once(s, model, [], NOON.replace(hour=23))) == ""  # asleep: no model call
+    assert model.asked == []
+    thinking.run_tool("alfred_thinking", {"action": "off"}, s)
+    assert run(thinking.think_once(s, model, [], NOON)) == ""
+    thinking.run_tool("alfred_thinking", {"action": "on"}, s)
+    assert "at most 2" in thinking.run_tool("alfred_thinking", {"action": "per_day", "per_day": 2}, s)
+    said = [run(thinking.think_once(s, model, [], NOON + dt.timedelta(hours=i))) for i in range(3)]
+    assert said[0] and said[1] and said[2] == ""
+    assert len(model.asked) == 2  # the day's limit is checked before asking the model
+    assert "alpha" in thinking.run_tool("alfred_thinking", {"action": "recent"}, s)
 
 
-def test_request_options_take_the_turns_effort():
-    assert request_options(SETTINGS)["output_config"] == {"effort": "low"}
-    assert request_options(SETTINGS, "high")["output_config"] == {"effort": "high"}
+def test_a_failed_model_call_never_breaks_anything():
+    class Broken:
+        messages = None
+
+        def __init__(self):
+            self.messages = self
+
+        async def create(self, **opts):
+            raise RuntimeError("down")
+
+    assert run(thinking.think_once(Settings(), Broken(), [], NOON)) == ""
 
 
-@pytest.mark.parametrize("model, thinking, effort", [
-    ("claude-opus-5", True, True),
-    ("claude-opus-5-5", True, True),
-    ("claude-opus-4-7", True, True),
-    ("claude-sonnet-5", True, True),
-    ("claude-sonnet-4-6", True, True),
-    ("claude-fable-5", True, True),
-    ("claude-haiku-4-5", False, False),  # would need a fixed thinking budget, and rejects effort
-    ("claude-sonnet-4-5", False, False),
-])
-def test_adaptive_thinking_only_goes_to_models_that_take_it(model, thinking, effort):
-    opts = request_options(replace(SETTINGS, model=model), "high")
-    assert (opts.get("thinking") == {"type": "adaptive"}) is thinking
-    assert ("output_config" in opts) is effort
+def test_recent_thoughts_and_leadership_go_into_his_instructions():
+    s = Settings()
+    assert "leader" in thinking.prompt_section(s, NOON)
+    run(thinking.think_once(s, Model("The bins go out tonight. Want a reminder at 8?"), [], NOON))
+    section = thinking.prompt_section(s, NOON + dt.timedelta(hours=1))
+    assert "bins go out tonight" in section
+    assert "bins" not in thinking.prompt_section(s, NOON + dt.timedelta(hours=thinking.IN_PROMPT_HOURS + 1))
 
 
-def test_alfred_is_told_to_think_before_acting_but_keep_speech_short():
-    prompt = brain.system_prompt(SETTINGS)
-    assert "plan the steps" in prompt and "verify the answer" in prompt
-    assert "what you say aloud stays short" in prompt
-
-
-class FakeClient:
-    def __init__(self, *responses):
-        self.responses, self.requests = list(responses), []
-        self.beta = SimpleNamespace(messages=SimpleNamespace(create=self._create))
-
-    async def _create(self, **kwargs):
-        self.requests.append(kwargs)
-        return self.responses.pop(0)
-
-
-def done(text):
-    return SimpleNamespace(stop_reason="end_turn", content=[
-        SimpleNamespace(type="thinking", thinking="", signature="sig"), SimpleNamespace(type="text", text=text)])
-
-
-async def test_each_turn_gets_its_own_effort_and_thinking_is_never_spoken():
-    client = FakeClient(done("Very good, sir."), done("The fixed rate wins, sir."), done("You're welcome."))
-    said = []
-
-    async def speak(t, **_):
-        said.append(t)
-
-    b = Brain(SETTINGS, client, http=None)
-    for text in ("Who wrote Hamlet?", "Compare these two mortgages and plan the cheapest one over five years", "What year is it in Japan?"):
-        await b.handle(text, speak)
-
-    assert [r["output_config"]["effort"] for r in client.requests] == ["low", "high", "low"]
-    assert all(r["thinking"] == {"type": "adaptive"} for r in client.requests)
-    assert said == ["Very good, sir.", "The fixed rate wins, sir.", "You're welcome."]
-    assert b.messages[-1]["content"][0].type == "thinking"  # thinking blocks go back to Claude unchanged
-
-
-async def test_a_failing_tool_still_bumps_a_medium_turn_to_high(monkeypatch):
-    async def broken(name, args, *rest):
-        raise ValueError("no such city")
-
-    async def speak(t, **_):
-        pass
-
-    monkeypatch.setattr(brain.tools, "run_tool", broken)
-    call = SimpleNamespace(type="tool_use", name="get_weather", input={"city": "Jozi"}, id="toolu_1")
-    client = FakeClient(SimpleNamespace(stop_reason="tool_use", content=[call]), done("Sunny, sir."))
-    await Brain(SETTINGS, client, http=None).handle("Why is it so hot in Jozi today?", speak)
-
-    assert [r["output_config"]["effort"] for r in client.requests] == ["medium", "high"]
+def test_clean_thought():
+    assert thinking.clean_thought("  NOTHING.") == ""
+    assert thinking.clean_thought('"Shall I?"') == "Shall I?"
+    assert len(thinking.clean_thought("x" * 999)) == thinking.MAX_CHARS
