@@ -1537,3 +1537,225 @@ def test_pause_and_resume_timers_by_voice():
                 t.task and t.task.cancel()
             timers.timers.clear()
     asyncio.run(run())
+
+
+def test_lap_times_fastest_and_average_by_voice():
+    import timers
+    from brain import instant_answer
+    en = Settings(speech_lang="en-GB")
+    timers.stopwatch.clear()
+    timers.last_laps.clear()
+    assert instant_answer("what were my lap times?", en) == 'There are no laps yet. Say "lap" while the stopwatch is running.'
+    instant_answer("start a stopwatch", en)
+    timers.stopwatch["laps"] = [62.4, 58.31, 60.0]
+    assert instant_answer("Alfred, what were my lap times?", en) == "Lap 1: 1 minute 2 seconds, lap 2: 58.3 seconds, lap 3: 1 minute."
+    assert instant_answer("what was my fastest lap?", en) == "Your fastest lap was lap 2, at 58.3 seconds."
+    assert instant_answer("which was the slowest lap", en) == "Your slowest lap was lap 1, at 1 minute 2 seconds."
+    assert instant_answer("what was my average lap time", en) == "Your average lap was 1 minute, over 3 laps."
+    assert instant_answer("what was the last lap", en) == "Lap 3 was 1 minute."
+    instant_answer("stop the stopwatch", en)
+    assert instant_answer("read out my splits", en).startswith("Lap 1: 1 minute 2 seconds")  # still there once stopped
+    instant_answer("start a stopwatch", en)
+    timers.stopwatch["laps"] = [12.0, 14.6]
+    assert instant_answer("what was my average lap", en) == "Your average lap was 13.3 seconds, over 2 laps."
+    timers.stopwatch.clear()
+    timers.last_laps.clear()
+
+
+def test_pause_and_resume_the_stopwatch_by_voice():
+    import timers
+    from brain import instant_answer
+    en = Settings(speech_lang="en-GB")
+    timers.stopwatch.clear()
+    assert instant_answer("pause the stopwatch", en) == "There's no stopwatch running."
+    instant_answer("start a stopwatch", en)
+    timers.stopwatch["start"] -= 90
+    assert instant_answer("Alfred, pause the stopwatch", en) == \
+        'Stopwatch paused at 1 minute 30 seconds. Say "resume the stopwatch" to carry on.'
+    timers.stopwatch["start"] -= 600  # ten minutes pass while paused...
+    timers.stopwatch["paused_at"] -= 600  # ...which don't count
+    assert instant_answer("what's the stopwatch at", en) == "1 minute 30 seconds on the stopwatch. It's paused."
+    assert instant_answer("hold the stopwatch", en) == "The stopwatch is already paused at 1 minute 30 seconds."
+    assert instant_answer("start the stopwatch again", en) == "Stopwatch running again from 1 minute 30 seconds."
+    assert "paused_at" not in timers.stopwatch
+    assert instant_answer("resume the stopwatch", en) == "The stopwatch isn't paused. It's on 1 minute 30 seconds."
+    assert instant_answer("stop the stopwatch", en) == "Stopped at 1 minute 30 seconds."
+    assert not timers.stopwatch
+
+
+def test_and_eggs_adds_to_the_shopping_list_just_after_adding(tmp_path):
+    import brain
+    import shopping
+    from brain import instant_answer
+    en = Settings(speech_lang="en-GB", memory_dir=str(tmp_path))
+    brain._LAST_SHOP_ADD["at"] = float("-inf")
+    assert instant_answer("and eggs", en) is None  # nothing was just added, so it means nothing yet
+    assert instant_answer("add milk to the shopping list", en) == "Added milk. 1 item on the list."
+    assert instant_answer("and eggs", en) == "Added eggs. 2 items on the list."
+    assert instant_answer("oh, and some bread and butter too", en) == "Added bread, butter. 4 items on the list."
+    assert instant_answer("also add washing up liquid", en) == "Added washing up liquid. 5 items on the list."
+    assert instant_answer("get crisps as well", en) == "Added crisps. 6 items on the list."
+    assert instant_answer("and what time is it", en) is None
+    assert instant_answer("and call the bank to my to-do list", en) is None
+    assert instant_answer("and remind me to call Mum", en) is None
+    assert shopping.items(en) == ["milk", "eggs", "bread", "butter", "washing up liquid", "crisps"]
+    brain._LAST_SHOP_ADD["at"] -= 121  # two minutes later it no longer counts
+    assert instant_answer("and cheese", en) is None
+    brain._LAST_SHOP_ADD["at"] = float("-inf")
+
+
+def test_and_call_the_bank_adds_to_the_to_do_list_just_after_adding(tmp_path):
+    import brain
+    import shopping
+    import todo
+    from brain import instant_answer
+    en = Settings(speech_lang="en-GB", memory_dir=str(tmp_path))
+    brain._LAST_SHOP_ADD.update(at=float("-inf"), list="shopping")
+    assert instant_answer("add renew the car tax to my to-do list", en) == "Added renew the car tax to your to-do list. That's 1 job."
+    assert instant_answer("and call the bank", en) == "Added call the bank to your to-do list. That's 2 jobs."
+    assert instant_answer("oh, and email Lebo about the invoice too", en) == "Added email Lebo about the invoice to your to-do list. That's 3 jobs."
+    assert instant_answer("and pick up mum and dad", en) == "Added pick up mum and dad to your to-do list. That's 4 jobs."  # one job
+    assert "to-do" not in (instant_answer("and what's the time", en) or "")
+    assert len(todo.open_items(en)) == 4 and not shopping.items(en)
+    assert instant_answer("add milk to the shopping list", en) == "Added milk. 1 item on the list."
+    assert instant_answer("and eggs", en) == "Added eggs. 2 items on the list."  # now it follows the shopping list
+    assert len(todo.open_items(en)) == 4
+    brain._LAST_SHOP_ADD.update(at=float("-inf"), list="shopping")
+
+
+def test_scratch_that_takes_the_last_add_back_off_the_list(tmp_path):
+    import brain
+    import shopping
+    import todo
+    from brain import instant_answer
+    en = Settings(speech_lang="en-GB", memory_dir=str(tmp_path))
+    brain._LAST_SHOP_ADD.update(at=float("-inf"), list="shopping", added=[])
+    assert instant_answer("scratch that", en) is None  # nothing was just added
+    instant_answer("add oat milk to the shopping list", en)
+    assert instant_answer("add milk and eggs to the shopping list", en) == "Added milk, eggs. 3 items on the list."
+    assert instant_answer("no, scratch that", en) == "Okay, I've taken milk and eggs off the shopping list."
+    assert shopping.items(en) == ["oat milk"]  # only what that add put on, not "oat milk"
+    assert instant_answer("scratch that", en) is None  # once only
+    instant_answer("add bread to the shopping list", en)
+    instant_answer("and cheese", en)
+    assert instant_answer("oops, take that back off", en) == "Okay, I've taken cheese off the shopping list."
+    assert shopping.items(en) == ["oat milk", "bread"]
+    assert instant_answer("add call the bank to my to-do list", en) == "Added call the bank to your to-do list. That's 1 job."
+    assert instant_answer("add call the bank to my to-do list", en).endswith("already on your to-do list.")
+    assert instant_answer("I didn't say that", en) is None  # that add put nothing new on
+    instant_answer("add email Lebo to my to-do list", en)
+    assert instant_answer("actually, remove that", en) == "Okay, I've taken email Lebo off your to-do list."
+    assert todo.open_items(en) == ["call the bank"]
+    instant_answer("add mow the lawn to my to-do list", en)
+    brain._LAST_SHOP_ADD["at"] -= 121
+    assert instant_answer("scratch that", en) is None  # too long ago
+    brain._LAST_SHOP_ADD.update(at=float("-inf"), list="shopping", added=[])
+
+
+def test_parking_ticket_runs_out_reminder_and_time_left(tmp_path):
+    import datetime as dt
+    import re
+    import reminders
+    from brain import instant_answer
+    s = Settings(speech_lang="en-GB", memory_dir=str(tmp_path))
+    assert instant_answer("how long have I got left on my parking?", s).startswith("You haven't told me when your parking runs out.")
+    instant_answer("I parked on level 3, bay 42", s)
+    answer = instant_answer("I've paid for 2 hours parking", s)
+    until = re.search(r"runs out at (\d\d:\d\d)", answer).group(1)
+    warn = re.search(r"remind you at (\d\d:\d\d)", answer).group(1)
+    assert answer == f"Okay, your parking runs out at {until}. I'll remind you at {warn}."
+    assert [r["text"] for r in reminders.load(s)] == [f"your parking runs out at {until}"]
+    left = instant_answer("how long is left on the parking ticket", s)
+    assert left.endswith(f"left on your parking. It runs out at {until}.") and left.startswith(("2 hours", "1 hour 59 minutes"))
+    assert instant_answer("where did I park?", s).startswith("You parked at level 3, bay 42")  # the spot is kept
+    later = (dt.datetime.now() + dt.timedelta(hours=3)).replace(second=0, microsecond=0)
+    clock = later.strftime("%H:%M")
+    assert instant_answer(f"my parking runs out at {clock}", s).startswith(f"Okay, your parking runs out at {clock}.")
+    assert [r["text"] for r in reminders.load(s)] == [f"your parking runs out at {clock}"]  # the old one is replaced
+    assert instant_answer("when does my parking run out?", s).endswith(f"It runs out at {clock}.")
+    instant_answer("I've got the car", s)
+    assert reminders.load(s) == []  # picking the car up cancels the parking reminder
+    assert instant_answer("my parking runs out at 13 pm", s) == "That isn't a time I recognise."
+
+
+def test_same_timer_again_restarts_the_last_length():
+    import asyncio
+    import time
+    from brain import instant_answer
+    import timers
+    s = Settings(speech_lang="en-GB")
+
+    async def run():
+        timers.timers.clear()
+        timers.lengths.clear()
+        timers.last_set.update(key="", at=float("-inf"))
+        try:
+            assert instant_answer("same again", s) is None  # no timer lately: not about timers
+            assert instant_answer("restart the timer", s).startswith("I haven't set a timer yet.")
+            instant_answer("set a pasta timer for 12 minutes", s)
+            instant_answer("add 5 minutes to the pasta timer", s)  # changes this run, not the length to repeat
+            timers.cancel_timer("pasta")
+            assert instant_answer("same timer again", s) == "Started the pasta timer again for 12 minutes."
+            assert "pasta" in timers.timers
+            instant_answer("set a timer for 4 minutes", s)
+            timers.cancel_timer()
+            assert instant_answer("Alfred, same again please", s) == "Started the timer again for 4 minutes."
+            assert instant_answer("restart the pasta timer", s) == "Started the pasta timer again for 12 minutes."
+            assert instant_answer("redo the eggs timer", s).startswith("I haven't set an eggs timer yet.")
+            timers.last_set["at"] = time.monotonic() - 3600
+            assert instant_answer("same again", s) is None  # an hour later it means something else
+            assert instant_answer("restart the timer", s).startswith("Started the pasta timer again")  # the last one set
+        finally:
+            for t in list(timers.timers.values()):
+                t.task and t.task.cancel()
+            timers.timers.clear()
+            timers.lengths.clear()
+    asyncio.run(run())
+
+
+def test_repeating_reminders_by_voice(tmp_path):
+    import datetime as dt
+    import brain
+    import reminders
+    from brain import instant_answer
+    s = Settings(speech_lang="en-GB", memory_dir=str(tmp_path))
+    said = instant_answer("Alfred, remind me every day at 8 am to take my tablets", s)
+    assert said.startswith("I'll remind you ") and said.endswith("at 08:00, and every day after: take my tablets.")
+    assert instant_answer("remind me to put the bins out every Monday at 7 pm", s).endswith(", and every Monday after: put the bins out.")
+    assert instant_answer("remind me to check the post at 9:30 am every weekday", s).endswith("at 09:30, and every weekday after: check the post.")
+    assert instant_answer("every morning at 7 am, remind me to stretch", s).endswith("at 07:00, and every day after: stretch.")
+    assert instant_answer("remind me on Sundays at 18:00 to plan the week", s).endswith(", and every Sunday after: plan the week.")
+    assert instant_answer("remind me every day at 13 pm to eat", s) == "That isn't a time I recognise."
+    found = {r["text"]: r for r in reminders.load(s)}
+    assert {r["repeat"] for r in found.values()} == {"daily", "weekly", "weekdays"}
+    assert reminders.parse_when(found["put the bins out"]["at"]).weekday() == 0
+    assert reminders.parse_when(found["plan the week"]["at"]).weekday() == 6
+    assert reminders.parse_when(found["check the post"]["at"]).weekday() < 5
+    # the first time is the next one to come: Saturday evening, a weekday reminder starts on Monday
+    sat = dt.datetime(2026, 12, 19, 20, 0)
+    assert "Monday 21 December at 09:30, and every weekday after" in brain._repeating_reminder("remind me every weekday at 9:30 am to work", s, sat)
+    assert "tomorrow at 08:00, and every day after" in brain._repeating_reminder("remind me every day at 8 am to walk", s, sat)
+
+
+def test_finding_one_reminder_by_what_it_is_for(tmp_path):
+    import datetime as dt
+    import reminders
+    from brain import _find_reminder, instant_answer
+    s = Settings(speech_lang="en-GB", memory_dir=str(tmp_path))
+    now = dt.datetime(2026, 12, 17, 9, 0)
+    reminders.add(s, "2026-12-17 19:30", "put the bins out", repeat="weekly", now=now)
+    reminders.add(s, "2026-12-18 10:00", "call Mum", now=now)
+    reminders.add(s, "2026-12-21 15:00", "dentist appointment", now=now)
+    reminders.add(s, "2026-12-18 07:00", "Your alarm", now=now)
+    assert _find_reminder("Alfred, when's my reminder about the bins?", s, now) == "put the bins out, today at 19:30, repeating weekly."
+    assert _find_reminder("what time is the dentist reminder", s, now) == "dentist appointment, Monday 21 December at 15:00."
+    assert _find_reminder("have I got a reminder to call Mum?", s, now) == "Yes: call Mum, tomorrow at 10:00."
+    assert _find_reminder("did I set a reminder for the vet", s, now) == "No, there's no reminder about the vet."
+    assert _find_reminder("when is my reminder about the cat", s, now) == "I can't find a reminder about the cat."
+    assert _find_reminder("do I have a reminder about alarm", s, now) == "No, there's no reminder about alarm."
+    reminders.add(s, "2026-12-17 12:00", "call the bank", now=now)
+    assert _find_reminder("do I have any reminders to call", s, now) == "Yes: 2 reminders match: call the bank, today at 12:00; call Mum, tomorrow at 10:00."
+    assert _find_reminder("when's my next reminder", s, now) is None
+    assert _find_reminder("remind me at 7 pm to call Mum", s, now) is None
+    assert instant_answer("when's the bins reminder?", s).startswith("put the bins out, ")
+    assert instant_answer("when's my next reminder?", s).startswith("Your next reminder is ")
