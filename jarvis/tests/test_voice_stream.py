@@ -292,7 +292,7 @@ def test_clock_reminders_and_listing_and_cancelling_are_instant(tmp_path):
     assert instant_answer("remind me at 9 to call the bank", en) is None  # am or pm? Claude asks
     listed = instant_answer("What reminders do I have, Alfred?", en)
     assert listed.startswith("Reminders: ") and "call Mum" in listed and "the bins" in listed
-    assert instant_answer("cancel the reminder about the bins", en) == "Cancelled: the bins."
+    assert instant_answer("cancel the reminder about the bins", en) == 'Cancelled: the bins. Say "undo that" if you didn\'t mean it.'
     assert "the bins" not in instant_answer("any reminders?", en)
     assert instant_answer("cancel the reminder about the dentist", en).startswith("No reminder matches that.")
 
@@ -1759,3 +1759,37 @@ def test_finding_one_reminder_by_what_it_is_for(tmp_path):
     assert _find_reminder("remind me at 7 pm to call Mum", s, now) is None
     assert instant_answer("when's the bins reminder?", s).startswith("put the bins out, ")
     assert instant_answer("when's my next reminder?", s).startswith("Your next reminder is ")
+
+
+def test_cancel_a_reminder_by_name_and_undo_it(tmp_path):
+    import datetime as dt
+    import brain
+    import reminders
+    import shopping
+    from brain import instant_answer
+    s = Settings(speech_lang="en-GB", memory_dir=str(tmp_path))
+    now = dt.datetime.now()
+    soon = (now + dt.timedelta(hours=3)).strftime("%Y-%m-%d %H:%M")
+    reminders.add(s, soon, "put the bins out", repeat="weekly", now=now)
+    reminders.add(s, soon, "dentist appointment", now=now)
+    try:
+        assert instant_answer("Alfred, cancel the bins reminder", s) == 'Cancelled: put the bins out. Say "undo that" if you didn\'t mean it.'
+        assert [r["text"] for r in reminders.load(s)] == ["dentist appointment"]
+        back = instant_answer("undo that", s)
+        assert back.startswith("Put back: put the bins out, ") and "repeat" not in back
+        assert {r["text"]: r["repeat"] for r in reminders.load(s)} == {"dentist appointment": "once", "put the bins out": "weekly"}
+        assert instant_answer("undo that", s) is None  # only once
+        assert instant_answer("I don't need the dentist reminder any more", s).startswith("Cancelled: dentist appointment.")
+        assert instant_answer("bring it back", s).startswith("Put back: dentist appointment, ")
+        assert instant_answer("get rid of the reminder about the vet", s).startswith("No reminder matches that.")
+        # a one-off whose time has passed while it was cancelled stays gone
+        brain._CANCELLED_REMINDERS.update(items=[{"at": "2020-01-01 09:00", "text": "old thing", "repeat": "once"}], at=brain.time.monotonic())
+        assert brain._uncancel_reminder(s) == "Its time has already passed, so I didn't put back: old thing."
+        # a later shopping-list clear owns the next "undo that"
+        instant_answer("cancel the dentist reminder", s)
+        shopping.add(s, ["milk"])
+        assert instant_answer("clear the shopping list", s).startswith("Cleared the shopping list.")
+        assert instant_answer("undo that", s) == "Put the shopping list back: milk."
+        assert "dentist appointment" not in [r["text"] for r in reminders.load(s)]
+    finally:
+        brain._CANCELLED_REMINDERS.update(items=[], at=float("-inf"))
