@@ -308,6 +308,7 @@ import trackers
 import trackers_life
 import trackers_views
 import widgets
+import thinking
 import todo
 import travel_guide
 import travel_papers
@@ -361,10 +362,10 @@ CHAT_CORNERS = ("top-left", "top-right", "bottom-left", "bottom-right")
 
 # Ability modules. Each has tool_definitions() -> list, NAMES (a set of tool names) and
 # run_tool(name, args, settings, http) -> str | list, sync or async. Add new abilities here.
-ABILITIES = [todo, habits, money, notesearch, screen, helpers]
+ABILITIES = [thinking, todo, habits, money, notesearch, screen, helpers]
 # Always in front of Alfred. Every other ability is "deferred": Alfred finds it with tool search when he needs it,
 # so hundreds of abilities don't slow down every reply.
-ALWAYS_LOADED = {todo, habits, money, notesearch, screen, helpers, tiktokstudio, alfredmem, askclaude, desktop, standing, play}  # headline abilities, never searched for
+ALWAYS_LOADED = {thinking, todo, habits, money, notesearch, screen, helpers, tiktokstudio, alfredmem, askclaude, desktop, standing, play}  # headline abilities, never searched for
 ABILITIES += [worktools_projects, worktools_board, worktools_time, worktools_meetings]  # work
 ABILITIES += [travel_trips, travel_papers, travel_guide]  # travel
 ABILITIES += [modes, modes_practice, modes_learning, modes_debate]  # modes
