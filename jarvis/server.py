@@ -40,6 +40,7 @@ import screen
 import reminders
 import standing
 import timers
+import thinking
 import tiktok
 import tools
 import selfupdate
@@ -115,6 +116,10 @@ async def lifespan(app: FastAPI):
     watchers.append(tiktokstudio.start(settings, app.state.client, app.state.http, lambda text, kind: announce(app, text, kind)))
     if settings.health_alerts:  # the drive filling up, HQ or the website going down
         watchers.append(asyncio.create_task(health.watch(settings, lambda text, kind: announce(app, text, kind))))
+    if settings.thinking:  # every so often he looks things over and raises one useful suggestion
+        watchers.append(asyncio.create_task(thinking.watch(
+            settings, app.state.client, lambda text, kind: announce(app, text, kind),
+            lambda: [a["text"] for a in app.state.alerts if a["kind"] != "thought"], lambda: reachable(app))))
     if settings.auto_restart:  # a git pull is picked up by itself: no Ctrl+C and starting again by hand
         watchers.append(asyncio.create_task(selfupdate.watch(ROOT, lambda: TURNS["running"] > 0)))
     if note := selfupdate.take_note(ROOT):  # he crashed or froze and was started again: say so
