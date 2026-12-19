@@ -428,6 +428,10 @@ _SET_TIMER = re.compile(_NAME + r"(?:(?:can you |please )?(?:set|start) (?:a |th
 _CHECK_TIMER = re.compile(_NAME + r"(?:how long(?: is)? left(?: on (?:the|my) timers?)?|how(?:'s| is) (?:the|my) timer"
                           r"(?: doing)?|check (?:the |my )?timers?|time left on (?:the|my) timer)" + _END, re.I)
 _CANCEL_TIMER = re.compile(_NAME + r"(?:cancel|stop|clear) (?:the |my )?timer" + _END, re.I)
+_CANCEL_ALL_TIMERS = re.compile(_NAME + r"(?:(?:cancel|stop|clear|kill|turn off|get rid of) (?:all|every|both)(?: of)? (?:the |my )?timers?|"
+                                r"(?:cancel|stop|clear|kill|turn off) (?:all )?(?:the |my )?timers,? all of them|(?:cancel|clear|stop) my timers)" + _END, re.I)
+_NEXT_TIMER = re.compile(_NAME + r"(?:(?:which|what) timer (?:finishes|ends|goes off|rings|is) (?:next|first)|(?:which|what)(?:'s| is) the next timer(?: to go off)?|"
+                         r"what(?:'s| is) next to go off)" + _END, re.I)
 _LABEL = r"(?P<label>[a-z][a-z ]{0,30}?)"
 _SET_NAMED_TIMER = re.compile(_NAME + r"(?:(?:set|start) )?(?:a |an |the )?(?:" + _LABEL + r" timer (?:for )?" + _AMOUNT + " " + _UNIT
                               + r"|timer (?:for )?" + _AMOUNT.replace("(", "(?P<n2>", 1) + " " + _UNIT.replace("(", "(?P<u2>", 1)
@@ -3046,6 +3050,10 @@ def _timer_answer(said: str, settings: Settings) -> str | None:
             return (f"{left} left on the {'' if running[0].label == 'timer' else running[0].label + ' '}timer."
                     + (" It's paused." if running[0].paused is not None else ""))
         return timers.list_timers()
+    if _CANCEL_ALL_TIMERS.match(said):
+        return timers.cancel_all()
+    if _NEXT_TIMER.match(said):
+        return timers.next_up()
     if _CANCEL_TIMER.match(said):
         return timers.cancel_timer()
     if (m := _PAUSE_TIMER.match(said)) and (m.group("label") or "").lower() not in _NOT_LABELS:

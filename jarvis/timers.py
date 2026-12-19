@@ -104,6 +104,37 @@ def cancel_timer(label: str = "") -> str:
     return f"Cancelled the {timer.label} timer." if timer.label != "timer" else "Cancelled the timer."
 
 
+def cancel_all() -> str:
+    """'Cancel all my timers': stops every countdown at once (the stopwatch is left alone)."""
+    if not timers:
+        return "No timers are running."
+    gone = list(timers.values())
+    timers.clear()
+    for t in gone:
+        if t.task:
+            t.task.cancel()
+    if len(gone) == 1:
+        return "Cancelled the timer." if gone[0].label == "timer" else f"Cancelled the {gone[0].label} timer."
+    return f"Cancelled all {len(gone)} timers: " + ", ".join(t.label for t in gone) + "."
+
+
+def next_up(now: float | None = None) -> str:
+    """'Which timer finishes next?': the running timer with the least time left; paused ones wait at the end."""
+    if not timers:
+        return "No timers are running."
+    now = time.monotonic() if now is None else now
+    running = sorted((t for t in timers.values() if t.paused is None), key=lambda t: left(t, now))
+    if not running:
+        return "All your timers are paused. " + list_timers()
+    first = running[0]
+    name = "The timer" if first.label == "timer" else f"The {first.label} timer"
+    said = f"{name} is next, with {spoken(left(first, now))} left."
+    if len(running) > 1:
+        after = running[1]
+        said += f" Then {'the timer' if after.label == 'timer' else 'the ' + after.label + ' timer'}, in {spoken(left(after, now))}."
+    return said
+
+
 def add_time(settings: Settings, seconds: float, label: str = "") -> str:
     """'Add 5 minutes to the timer': the running timer rings that much later (a negative amount takes time off)."""
     if not timers:
