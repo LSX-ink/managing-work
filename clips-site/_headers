@@ -1,0 +1,4 @@
+/clips/*
+  Access-Control-Allow-Origin: https://kineticwebdesigns.co.uk
+  Cache-Control: public, max-age=31536000, immutable
+  X-Robots-Tag: noindex

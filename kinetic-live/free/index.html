@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Your free website | Kinetic Web Designs</title>
+<meta name="description" content="Say yes to your free new website from Kinetic Web Designs. It takes two minutes.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Syne:wght@700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/client.css">
+<style>
+  .card { max-width: 560px; }
+  .steps { margin: 0 0 18px; padding-left: 20px; color: var(--muted); }
+  .steps li { margin: 4px 0; }
+  textarea { width: 100%; box-sizing: border-box; font: inherit; }
+  .files { list-style: none; padding: 0; margin: 8px 0 0; font-size: 14px; color: var(--muted); }
+  .done { text-align: center; }
+</style>
+</head>
+<body>
+<!-- owner, 30 Nov 2026: free-offer businesses say yes here in two minutes, with their logo and photos -->
+<main class="card" aria-labelledby="t">
+  <a class="brand" href="/">Kinetic Web Designs</a>
+  <div id="ask">
+    <h1 id="t">Your free new website</h1>
+    <p class="lede">We'll rebuild your website for free. All we ask is permission to show the finished site in our portfolio. Tell us a little about your business and we'll get started.</p>
+    <ol class="steps">
+      <li>Fill this in (about two minutes).</li>
+      <li>We build your new website and send you a first look.</li>
+      <li>You tell us what to change. Nothing goes live until you're happy.</li>
+    </ol>
+    <p class="msg bad" id="err" role="alert" hidden></p>
+    <form id="form" novalidate>
+      <div class="field"><label for="business">Business name</label><input id="business" name="business" type="text" autocomplete="organization" required></div>
+      <div class="field"><label for="name">Your name</label><input id="name" name="name" type="text" autocomplete="name" required></div>
+      <div class="field"><label for="email">Email</label><input id="email" name="email" type="email" autocomplete="email" required></div>
+      <div class="field"><label for="phone">Phone <span class="muted">(optional)</span></label><input id="phone" name="phone" type="tel" autocomplete="tel"></div>
+      <div class="field"><label for="website">Your current website <span class="muted">(if you have one)</span></label><input id="website" name="website" type="text" inputmode="url" placeholder="yourbusiness.co.uk"></div>
+      <div class="field"><label for="what">What does your business do?</label><textarea id="what" name="what" rows="3" placeholder="e.g. Emergency plumbing and boiler repairs across Birmingham" required></textarea></div>
+      <div class="field"><label for="hours">Opening hours <span class="muted">(optional)</span></label><textarea id="hours" name="hours" rows="2" placeholder="e.g. Mon to Fri 8 to 6, Sat 9 to 1"></textarea></div>
+      <div class="field">
+        <label for="files">Your logo and photos <span class="muted">(optional, up to 8)</span></label>
+        <input id="files" name="files" type="file" accept="image/*,.pdf" multiple>
+        <ul class="files" id="file-list"></ul>
+      </div>
+      <div class="field"><label for="notes">Anything else? <span class="muted">(optional)</span></label><textarea id="notes" name="notes" rows="2" placeholder="Colours you like, pages you need, websites you admire"></textarea></div>
+      <button class="btn" id="go" type="submit">Yes, build my free website</button>
+    </form>
+  </div>
+  <div id="thanks" class="done" hidden>
+    <h1>Thank you</h1>
+    <p class="lede">We've got everything. We'll email you soon with the first look at your new website.</p>
+    <p><a class="btn ghost" href="/">See our work</a></p>
+  </div>
+</main>
+<script>
+(() => {
+  const $ = s => document.querySelector(s);
+  const q = new URLSearchParams(location.search);
+  if (q.get("b")) $("#business").value = q.get("b").slice(0, 160);   // the email's link can carry their name
+  const err = msg => { const e = $("#err"); e.textContent = msg || ""; e.hidden = !msg; if (msg) e.scrollIntoView({ block: "center" }); };
+  $("#files").addEventListener("change", () => {
+    const list = $("#file-list"); list.innerHTML = "";
+    for (const f of $("#files").files) { const li = document.createElement("li"); li.textContent = f.name + " (" + (f.size / 1048576).toFixed(1) + " MB)"; list.append(li); }
+  });
+  $("#form").addEventListener("submit", async e => {
+    e.preventDefault(); err("");
+    const fd = new FormData($("#form"));
+    if (!fd.get("business").trim() || !fd.get("name").trim()) return err("Please add your business name and your name.");
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(fd.get("email").trim())) return err("Please check your email address.");
+    if (fd.get("what").trim().length < 3) return err("Tell us a little about what your business does.");
+    const files = $("#files").files;
+    if (files.length > 8) return err("You can add up to 8 files here. Email us the rest.");
+    let total = 0; for (const f of files) total += f.size;
+    if (total > 20 * 1048576) return err("Those files are too big together. Keep them under 20 MB, or email the rest to us.");
+    const go = $("#go"); go.disabled = true; go.textContent = "Sending…";
+    try {
+      const r = await fetch("/api/free", { method: "POST", body: fd });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.error || "That didn't send. Try again.");
+      $("#ask").hidden = true; $("#thanks").hidden = false; window.scrollTo(0, 0);
+    } catch (x) { err(x.message); go.disabled = false; go.textContent = "Yes, build my free website"; }
+  });
+})();
+</script>
+</body>
+</html>
