@@ -1793,3 +1793,75 @@ def test_cancel_a_reminder_by_name_and_undo_it(tmp_path):
         assert "dentist appointment" not in [r["text"] for r in reminders.load(s)]
     finally:
         brain._CANCELLED_REMINDERS.update(items=[], at=float("-inf"))
+
+
+def test_cancel_all_timers_and_which_finishes_next():
+    import asyncio
+    from brain import instant_answer
+    import timers
+    s = Settings(speech_lang="en-GB")
+
+    async def run():
+        timers.timers.clear()
+        try:
+            assert instant_answer("which timer finishes next?", s) == "No timers are running."
+            assert instant_answer("cancel all my timers", s) == "No timers are running."
+            instant_answer("set a pasta timer for 10 minutes", s)
+            instant_answer("set a timer for 4 minutes called eggs", s)
+            instant_answer("set a rice timer for 20 minutes", s)
+            assert instant_answer("Alfred, which timer goes off next?", s) == "The eggs timer is next, with 4 minutes left. Then the pasta timer, in 10 minutes."
+            instant_answer("pause the eggs timer", s)
+            assert instant_answer("what's the next timer", s) == "The pasta timer is next, with 10 minutes left. Then the rice timer, in 20 minutes."
+            tasks = [t.task for t in timers.timers.values() if t.task]
+            assert instant_answer("cancel all the timers", s) == "Cancelled all 3 timers: pasta, eggs, rice."
+            await asyncio.sleep(0)
+            assert not timers.timers and all(t.cancelled() for t in tasks)
+            instant_answer("set a timer for 5 minutes", s)
+            assert instant_answer("which timer is next", s) == "The timer is next, with 5 minutes left."
+            assert instant_answer("stop all timers", s) == "Cancelled the timer."
+            instant_answer("set a pasta timer for 8 minutes", s)
+            instant_answer("pause the pasta timer", s)
+            assert instant_answer("which timer finishes first", s).startswith("All your timers are paused.")
+            assert instant_answer("get rid of both timers", s) == "Cancelled the pasta timer."
+        finally:
+            for t in list(timers.timers.values()):
+                t.task and t.task.cancel()
+            timers.timers.clear()
+    asyncio.run(run())
+
+
+def test_timers_to_a_clock_time_and_when_they_go_off():
+    import asyncio
+    import datetime as dt
+    import brain
+    import timers
+    from brain import instant_answer
+    s = Settings(speech_lang="en-GB")
+    now = dt.datetime(2026, 12, 20, 14, 10, 0)
+
+    async def run():
+        timers.timers.clear()
+        try:
+            assert brain._timer_until("Alfred, set a timer until 3 pm", s, now) == "The timer goes off at 15:00, in 50 minutes."
+            assert abs(timers.left(timers.timers["timer"]) - 3000) < 2
+            assert brain._timer_until("set a pasta timer till half past 5", s, now) == "The pasta timer goes off at 17:30, in 3 hours 20 minutes."
+            assert brain._timer_until("set a timer for 6:15", s, now) == "The timer goes off at 18:15, in 4 hours 5 minutes."
+            assert brain._timer_until("timer until 2 pm", s, now) == "The timer goes off at 14:00 tomorrow, in 23 hours 50 minutes."
+            assert brain._timer_until("set a timer until 9 tonight", s, now) == "The timer goes off at 21:00, in 6 hours 50 minutes."
+            assert brain._timer_until("set a timer for 10", s, now) is None  # minutes or a clock? Claude asks
+            assert brain._timer_until("set a timer until 13 pm", s, now) == "That isn't a time I recognise."
+            timers.timers.clear()
+            assert instant_answer("when will my timer go off?", s) == "No timers are running."
+            timers.set_timer(s, 600, "eggs")
+            timers.set_timer(s, 300)
+            soon = (dt.datetime.now() + dt.timedelta(seconds=300)).strftime("%H:%M")
+            later = (dt.datetime.now() + dt.timedelta(seconds=600)).strftime("%H:%M")
+            assert instant_answer("what time will the timers go off", s) == f"The timer goes off at {soon}; the eggs timer goes off at {later}."
+            assert instant_answer("when does the eggs timer finish?", s) == f"The eggs timer goes off at {later}."
+            assert instant_answer("when does the rice timer finish", s).startswith("There's no rice timer.")
+            assert instant_answer("set a timer for 10 minutes", s) == "Timer set for 10 minutes."  # still minutes
+        finally:
+            for t in list(timers.timers.values()):
+                t.task and t.task.cancel()
+            timers.timers.clear()
+    asyncio.run(run())

@@ -428,6 +428,10 @@ _SET_TIMER = re.compile(_NAME + r"(?:(?:can you |please )?(?:set|start) (?:a |th
 _CHECK_TIMER = re.compile(_NAME + r"(?:how long(?: is)? left(?: on (?:the|my) timers?)?|how(?:'s| is) (?:the|my) timer"
                           r"(?: doing)?|check (?:the |my )?timers?|time left on (?:the|my) timer)" + _END, re.I)
 _CANCEL_TIMER = re.compile(_NAME + r"(?:cancel|stop|clear) (?:the |my )?timer" + _END, re.I)
+_CANCEL_ALL_TIMERS = re.compile(_NAME + r"(?:(?:cancel|stop|clear|kill|turn off|get rid of) (?:all|every|both)(?: of)? (?:the |my )?timers?|"
+                                r"(?:cancel|stop|clear|kill|turn off) (?:all )?(?:the |my )?timers,? all of them|(?:cancel|clear|stop) my timers)" + _END, re.I)
+_NEXT_TIMER = re.compile(_NAME + r"(?:(?:which|what) timer (?:finishes|ends|goes off|rings|is) (?:next|first)|(?:which|what)(?:'s| is) the next timer(?: to go off)?|"
+                         r"what(?:'s| is) next to go off)" + _END, re.I)
 _LABEL = r"(?P<label>[a-z][a-z ]{0,30}?)"
 _SET_NAMED_TIMER = re.compile(_NAME + r"(?:(?:set|start) )?(?:a |an |the )?(?:" + _LABEL + r" timer (?:for )?" + _AMOUNT + " " + _UNIT
                               + r"|timer (?:for )?" + _AMOUNT.replace("(", "(?P<n2>", 1) + " " + _UNIT.replace("(", "(?P<u2>", 1)
@@ -3032,6 +3036,10 @@ def _timer_answer(said: str, settings: Settings) -> str | None:
         return timers.lap_stopwatch()
     if m := _LAP_REPORT.match(said):
         return timers.lap_report((m.group("which") or m.group("which2") or "all").lower())
+    if (found := _timer_until(said, settings)) is not None:
+        return found
+    if (found := _timer_rings_at(said)) is not None:
+        return found
     if m := _SET_TIMER.match(said):
         groups = [g for g in m.groups() if g]
         seconds = 1800 if not groups else _seconds(groups[0], groups[1])
@@ -3046,6 +3054,10 @@ def _timer_answer(said: str, settings: Settings) -> str | None:
             return (f"{left} left on the {'' if running[0].label == 'timer' else running[0].label + ' '}timer."
                     + (" It's paused." if running[0].paused is not None else ""))
         return timers.list_timers()
+    if _CANCEL_ALL_TIMERS.match(said):
+        return timers.cancel_all()
+    if _NEXT_TIMER.match(said):
+        return timers.next_up()
     if _CANCEL_TIMER.match(said):
         return timers.cancel_timer()
     if (m := _PAUSE_TIMER.match(said)) and (m.group("label") or "").lower() not in _NOT_LABELS:
@@ -3079,6 +3091,65 @@ def _timer_answer(said: str, settings: Settings) -> str | None:
 
 
 _NOT_LABELS = {"a", "an", "the", "my", "new", "another", "this", "that"}
+
+
+_TIMER_CLOCK = r"(?P<h>\d{1,2})(?:[:.](?P<m>\d{2}))? ?(?P<ap>a\.?m\.?|p\.?m\.?)?"
+_TIMER_UNTIL = re.compile(_NAME + r"(?:(?:set|start|put on|make) )?(?:a |the |my )?(?:(?P<label>[a-z]+) )?timer (?P<how>until|till|til|for|to go off at|that goes off at|to ring at) "
+                          + _TIMER_CLOCK + r"(?: (?P<day>today|tonight|this (?:afternoon|evening)))?" + _END, re.I)
+_TIMER_RINGS_AT = re.compile(_NAME + r"(?:when|what time) (?:will|does|is) (?:the |my )?(?:(?P<label>[a-z]+) )?timers? (?:go(?:ing)? off|finish(?:ing)?|ring(?:ing)?|end(?:ing)?|done|be done|due)" + _END, re.I)
+
+
+def _timer_until(said: str, settings: Settings, now: dt.datetime | None = None) -> str | None:
+    """'Set a timer until 3 pm', 'pasta timer till half past 5', 'set a timer for 6:15': counts down to a clock time.
+    Without am/pm the next time that clock shows is meant; "for 10" alone stays a question for Claude."""
+    m = _TIMER_UNTIL.match(spoken_clocks(said))
+    if not m or (m["label"] or "").lower() in _NOT_LABELS:
+        return None
+    if m["how"].lower() == "for" and not (m["m"] or m["ap"]):
+        return None  # "a timer for 10" is minutes, not a clock
+    hour, minute = int(m["h"]), int(m["m"] or 0)
+    if minute > 59 or hour > 23 or (m["ap"] and not 1 <= hour <= 12):
+        return "That isn't a time I recognise."
+    now = now or dt.datetime.now()
+    if m["ap"]:
+        hours = [hour % 12 + (12 if m["ap"].lower().startswith("p") else 0)]
+    elif hour <= 12:
+        hours = [hour % 12 + 12] if m["day"] else [hour % 12, hour % 12 + 12]
+    else:
+        hours = [hour]
+    picks = [now.replace(hour=h, minute=minute, second=0, microsecond=0) + dt.timedelta(days=d) for d in (0, 1) for h in hours]
+    target = min(t for t in picks if t > now)
+    seconds = (target - now).total_seconds()
+    try:
+        timers.set_timer(settings, seconds, m["label"] or "", remember=False)
+    except ValueError as exc:
+        return str(exc)
+    name = "The timer" if not m["label"] else f"The {m['label']} timer"
+    when = target.strftime("%H:%M") + (" tomorrow" if target.date() != now.date() else "")
+    return f"{name} goes off at {when}, in {timers.spoken(round(seconds / 60) * 60)}."
+
+
+def _timer_rings_at(said: str, now: dt.datetime | None = None) -> str | None:
+    """'When will my timer go off?' / 'what time does the pasta timer finish?': the clock time, not just what's left."""
+    m = _TIMER_RINGS_AT.match(said)
+    if not m:
+        return None
+    label = (m["label"] or "").lower()
+    if not timers.timers:
+        return "No timers are running."
+    picked = [timers.timers[label]] if label and label in timers.timers else list(timers.timers.values())
+    if label and label not in timers.timers and label not in _NOT_LABELS:
+        return f"There's no {label} timer. {timers.list_timers()}"
+    now = now or dt.datetime.now()
+    parts = []
+    for t in sorted(picked, key=timers.left):
+        name = "the timer" if t.label == "timer" else f"the {t.label} timer"
+        if t.paused is not None:
+            parts.append(f"{name} is paused with {timers.spoken(timers.left(t))} left")
+        else:
+            parts.append(f"{name} goes off at {(now + dt.timedelta(seconds=timers.left(t))).strftime('%H:%M')}")
+    said_back = "; ".join(parts) + "."
+    return said_back[0].upper() + said_back[1:]
 
 
 def _ordinal(n: int) -> str:
