@@ -55,6 +55,51 @@ def page_too_big(host: dict, link: str) -> str:
     return ""
 
 
+def mailable(b, ids: list[str]) -> set[str]:
+    """19 Dec 2026: the lead ids that have an email Vera can use (the same look-up the builders' briefs use). If the
+    look-up itself fails, every id counts as mailable, so a network blip never holds good leads."""
+    import asyncio
+    from hq.premium import email_check
+    try:
+        return {str(r["id"]) for r in asyncio.run(email_check.check(list(ids))) if r.get("email")}
+    except Exception as e:
+        b.log("designer", f"couldn't check the leads' emails before building: {e}"[:300], "warn")
+        return {str(i) for i in ids}
+
+
+def _drop_plain_holds(b, items: list[dict], rounds: int = 5) -> list[dict]:
+    """18 Dec 2026: claimed leads that are plainly a chain branch or brand dealer are held at once (skip + done with
+    no link) and the next leads are claimed instead, so builders never spend a run on them."""
+    import kinetic_store as k
+    from config import Settings
+    from hq import agents
+    from hq.premium.prescreen import quick_hold
+    rows = {str(r.get("id")): r for r in k.rows_of(Settings(), k.PROSPECTS)}
+    keep: list[dict] = []
+    for _ in range(rounds):
+        dropped = False
+        for i in items:
+            pid = str(i.get("key", "")).split(":")[-1]
+            r = rows.get(pid, {})
+            why = quick_hold(str(r.get("name") or ""), str(r.get("website") or ""))
+            if not why and str(i.get("key", "")).startswith("email:") and pid not in mailable(b, [pid]):
+                why = "no email Vera can use"  # 19 Dec 2026: half the claimed email leads had none
+            if why:
+                agents.build_done(b, i["key"], "")
+                b.set(f"skip.{pid}", "held before building: " + why)
+                b.log("designer", f"held back {r.get('name')} before building ({why})", "info")
+                dropped = True
+            else:
+                keep.append(i)
+        if not dropped:
+            break
+        items = agents.next_builds(b)
+        items = [i for i in items if i not in keep]
+        if not items:
+            break
+    return keep
+
+
 def main(argv: list[str]) -> str:
     import memory
     from config import Settings
@@ -70,7 +115,8 @@ def main(argv: list[str]) -> str:
             b.log("designer", full, "warn")
             print(full, file=sys.stderr)
             return "[]"
-        return json.dumps([{**i, **where(host)} for i in agents.next_builds(b)], indent=1)
+        items = _drop_plain_holds(b, agents.next_builds(b))
+        return json.dumps([{**i, **where(host)} for i in items], indent=1)
     if cmd == "host":
         host = outbox.mockup_host(b)
         return json.dumps({**where(host), "files": files_in(host), "limit": agents.SITE_FILE_LIMIT,

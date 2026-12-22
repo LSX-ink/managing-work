@@ -21,6 +21,7 @@ When the site emails a new brief to Alfred's inbox, alfred_mail's watcher announ
 import asyncio
 import email.utils
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -67,7 +68,7 @@ def wrangler(sql: str) -> list[dict]:
         done = _run(cmd)
         if done.returncode != 0 or _rows_json(done.stdout) is None:
             time.sleep(RETRY_WAIT)  # one more try: a passing network or npx cache hiccup
-            done = _run(cmd)
+            done = _run(cmd, fresh=done.returncode in NODE_CRASHED)
     out = done.stdout or ""
     data = _json(out)
     if done.returncode != 0 or data is None or isinstance(data, dict):
@@ -96,11 +97,57 @@ KNOWN_ERRORS = ("EBUSY", "EPERM", "EACCES", "ENOENT", "ENOTEMPTY", "ECONNRESET",
                 "EAI_AGAIN", "fetch failed", "npm ERR", "SyntaxError", "Unexpected token")
 
 
-def _run(cmd: list[str]):
+# 20 Dec 2026: twice (10 Dec 19:01-20:16 and 20 Dec 21:47-22:10), each time right after the PC restarted and HQ
+# came up from the Startup folder, every wrangler call in HQ died at once with Windows exit 0xC0000409 (Node itself
+# crashed before printing anything) while the same command from a fresh shell worked. Only restarting HQ fixed it.
+# A crash is now retried in a new hidden console with the user's environment read fresh from the registry, and the
+# watchdog restarts HQ by itself if Penny or Star still log the crash (hq/watchdog.py wrangler_crashing).
+NODE_CRASHED = {3221226505, 3221225477, -1073740791, -1073741819}  # 0xC0000409 / 0xC0000005, unsigned and signed
+
+
+def fresh_env() -> dict:
+    """The user's environment as a newly logged-in program would get it: the machine and user registry values over
+    a copy of ours (PATH joined), so a stale or odd environment HQ inherited at login can't break npx."""
+    env = dict(os.environ)
+    if sys.platform != "win32":
+        return env
+    try:
+        import winreg
+        paths = []
+        for root, sub in ((winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment"),
+                          (winreg.HKEY_CURRENT_USER, "Environment")):
+            with winreg.OpenKey(root, sub) as k:
+                i = 0
+                while True:
+                    try:
+                        name, value, kind = winreg.EnumValue(k, i)
+                    except OSError:
+                        break
+                    i += 1
+                    if kind == winreg.REG_EXPAND_SZ:
+                        value = winreg.ExpandEnvironmentStrings(value)
+                    if name.lower() == "path":
+                        paths.append(value)
+                    elif isinstance(value, str):
+                        env[name] = value
+        if paths:
+            env["PATH"] = ";".join(paths)
+    except Exception:
+        pass
+    return env
+
+
+def _run(cmd: list[str], fresh: bool = False):
+    flags, startup, env = (getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0), None, None
+    if fresh and sys.platform == "win32":  # a new console, hidden, instead of none: Node gets real console handles
+        flags = subprocess.CREATE_NEW_CONSOLE
+        startup = subprocess.STARTUPINFO()
+        startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+        startup.wShowWindow = 0  # SW_HIDE
+        env = fresh_env()
     try:
         return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=TIMEOUT,
-                              stdin=subprocess.DEVNULL,
-                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0)
+                              stdin=subprocess.DEVNULL, creationflags=flags, startupinfo=startup, env=env)
     except FileNotFoundError:
         raise ValueError("I need Node.js (for npx and wrangler) to read the website's database.") from None
     except subprocess.TimeoutExpired:

@@ -52,7 +52,7 @@ def test_roster_has_nine_distinct_agents():
 def test_vera_holds_back_bad_emails():
     from hq import outbox
     link = "https://kineticwebdesigns.co.uk/m/x/"
-    good = ("Hi there,\n\nYour site doesn't work well on phones. So I made you this: a free example of a new home page. "
+    good = ("Hi there,\n\nYour site doesn't work well on phones. So I made you this: an example of a new home page. "
             f"You can open it on your phone here: {link}\n\nSee your design before you pay anything.\n\nWebsites start "
             "from £395, and you pay half when we start building and half once everything's complete.\n\nThanks,\n"
             "Alfred, Kinetic Web Designs\n\nDon't want emails from us? Reply STOP. I won't contact "
@@ -724,7 +724,7 @@ def test_undeliverable_addresses_are_held_back(monkeypatch):
 def test_vera_spots_spammy_emails():
     from hq import outbox
     link = "https://kineticwebdesigns.co.uk/m/x/"
-    good = ("Hi there,\n\nYour site doesn't work well on phones. So I made you this: a free example of a new home page. "
+    good = ("Hi there,\n\nYour site doesn't work well on phones. So I made you this: an example of a new home page. "
             f"You can open it on your phone here: {link}\n\nSee your design before you pay anything.\n\nWebsites start "
             "from £395, and you pay half when we start building and half once everything's complete.\n\nThanks,\n"
             "Alfred, Kinetic Web Designs\n\nDon't want emails from us? Reply STOP. I won't contact you again.")

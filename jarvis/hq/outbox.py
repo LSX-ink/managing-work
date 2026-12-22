@@ -26,7 +26,7 @@ import os
 import re
 import subprocess
 import time
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import alfred_mail
@@ -43,7 +43,7 @@ OPT_OUT_WORDS = re.compile(r"\b(no thanks|no thank you|unsubscribe|stop|remove m
 BAD_ADDRESS = re.compile(r"^(no-?reply|donotreply|do-not-reply|mailer-daemon|postmaster|abuse|privacy|gdpr)@|"
                          r"\.(png|jpe?g|gif|webp|svg)$|example\.(com|org)|sentry|wixpress|godaddy|"
                          # template and platform addresses, not the business's (4 Nov 2026: press@linktr.ee)
-                         r"^(user|name|your-?name|youremail|email|test|press|legal)@|"
+                         r"^(user|name|your-?name|youremail|email|test|press|legal)@|^localoria\b|"  # 16 Dec: a directory's inbox on many leads
                          r"@(domain|email|yourdomain|mysite|linktr\.ee|phorest|fresha|booksy|squareup|square|wix|"
                          r"canva|shopify|resurva|vagaro|mindbodyonline|setmore|acuityscheduling|treatwell)\.?\w*$",
                          re.I)
@@ -55,6 +55,7 @@ MUST = [
 NEVER = [(re.compile(r"klarna|monthly payments?|pay monthly", re.I), "Klarna or monthly-payment wording"),
          (re.compile(r"\[[^\]]{2,40}\]"), "a [placeholder] left in"),
          (re.compile(r"thato|lesufi", re.I), "the owner's personal name"),
+         (re.compile(r"(?<![/.])\bfree\b(?!/)", re.I), 'the word "free" (owner, 8 Dec 2026: never say free)'),
          (re.compile(r"\bit'?s attached\b|enclosed", re.I), "a claim that something is attached")]
 
 
@@ -103,6 +104,22 @@ def good_address(addr: str, website: str = "") -> bool:
     return bool(addr and alfred_mail.EMAIL_ADDR.match(addr) and not BAD_ADDRESS.search(addr))
 
 
+# 20 Dec 2026: two bounces this week were addresses copied wrongly off a website: "%20office@kindredpest.com" (a
+# URL-encoded space from a mailto: link) and "ninfo@grindnyc.com" (the "\n" of an escaped newline in the page's
+# script glued to "info@"). clean_address undoes the first; COPY_SLIP catches the second before Vera sends.
+_ESCAPED = re.compile(r"\\(?:[ntr]|u[0-9a-fA-F]{4}|x[0-9a-fA-F]{2})")
+COPY_SLIP = re.compile(r"^(?:n|t|r|u00[0-9a-f]{2}|x[0-9a-f]{2}|20)(?:info|sales|hello|contact|enquir\w*|inquir\w*|office"
+                       r"|admin|support|mail|service|booking|bookings|reservations?|team)@")
+
+
+def clean_address(addr: str) -> str:
+    """An address as it should be sent to: URL-encoding undone ("%20office@" -> "office@"), spaces and stray
+    punctuation trimmed, lower case."""
+    from urllib.parse import unquote
+    a = unquote(addr or "").strip().strip("<>()[]\"'.,;:").strip().lower()
+    return re.sub(r"\s+", "", a)
+
+
 # Owner, 4 Dec 2026 (idea borrowed from Sellbird): check an address can really receive mail before Vera sends, for
 # free: a public DNS lookup for the domain's mail server, no paid checker. A lookup that fails (no internet, a
 # hiccup) never holds an email back; only a clear "no such domain" or "no mail server" does.
@@ -141,6 +158,10 @@ def address_problem(addr: str) -> str:
     addr = (addr or "").strip().lower()
     if not good_address(addr):
         return "not a usable email address"
+    if "%" in addr or clean_address(addr) != addr:
+        return "the address was copied wrongly (it still has URL-encoding or spaces in it)"
+    if COPY_SLIP.match(addr):
+        return "the address looks copied wrongly off their website (an escaped newline glued to the front)"
     domain = addr.rsplit("@", 1)[1]
     if domain in THROWAWAY:
         return "a throwaway inbox"
@@ -191,11 +212,47 @@ def busy_score(p: dict) -> float:
     return score
 
 
+def uk_only(settings) -> bool:
+    """Owner, 22 Dec 2026: "Focus everything we are doing right now to UK". While settings.uk_only is on, only UK
+    leads are emailed, followed up, DM'd or built for; overseas leads and pages stay as they are, just unsent."""
+    import sqlite3
+    import memory
+    try:  # a short read-only look, so no connection is left holding the file open
+        db = memory.root(settings) / "LSX HQ" / "brain.db"
+        if not db.exists():
+            return False
+        con = sqlite3.connect(f"file:{db.as_posix()}?mode=ro", uri=True, timeout=5)
+        try:
+            row = con.execute("SELECT value FROM facts WHERE key = 'settings.uk_only'").fetchone()
+        finally:
+            con.close()
+        return bool(row and json.loads(row[0]))
+    except Exception:
+        return False
+
+
+_UK_POSTCODE = re.compile(r"\b[A-Z]{1,2}\d[A-Z\d]? ?\d[A-Z]{2}\b")
+
+
+def uk_lead(p: dict) -> bool:
+    """A lead that is surely in the UK: country GB, or no country but a .uk website or a UK address. 22 Dec 2026:
+    most leads with no country were in New Zealand, the UAE or Singapore, so a blank country isn't taken as UK."""
+    country = str(p.get("country") or "").upper()
+    if country:
+        return country in ("GB", "UK")
+    site = str(p.get("website") or "").lower().split("//")[-1].split("/")[0].split("?")[0]
+    addr = str(p.get("address") or "")
+    return (site.endswith(".uk") or bool(re.search(r"\b(United Kingdom|UK|England|Scotland|Wales)\b", addr))
+            or bool(_UK_POSTCODE.search(addr.upper())))
+
+
 def _fresh_busy(settings) -> list[dict]:
     """Busy leads we haven't messaged yet, best first."""
     by_name = {r["name"].lower(): r for r in st.rows_of(settings, st.OUTREACH)}
+    uk = uk_only(settings)
     out = [p for p in st.rows_of(settings, st.PROSPECTS)
            if not closed_or_busy(by_name.get(p["name"].lower())) and busy_score(p) > 0
+           and (not uk or uk_lead(p))
            and not NOT_A_LEAD.search(str(p.get("kind") or ""))
            and (by_name.get(p["name"].lower()) or {}).get("draft_channel") != "dm"]  # on the owner's DM list already
     return mix_countries(mix_trades(sorted(out, key=busy_score, reverse=True)))
@@ -361,9 +418,10 @@ async def email_for(ctx, p: dict) -> str:
     b = ctx.brain
     key = f"email.{p['id']}"
     known = b.get(key)
-    if known is not None:
-        return known
-    addr = p.get("email") if good_address(p.get("email") or "") else ""
+    if known is not None and (not known or (clean_address(known) == known and not COPY_SLIP.match(known))):
+        return known  # 20 Dec 2026: a cached address copied wrongly is read off their site again instead
+    addr = clean_address(p.get("email") or "")
+    addr = addr if good_address(addr) and not COPY_SLIP.match(addr) else ""
     if not addr and p.get("website"):
         try:
             audit = await asyncio.wait_for(kf.audit_url(ctx.http, p["website"]), 45)
@@ -399,12 +457,15 @@ def _cf_email(hexed: str) -> str:
 
 def emails_in(html: str) -> list[str]:
     """Every address on a page: mailto: links, plain text (also written "name [at] site.com") and Cloudflare's."""
+    html = _ESCAPED.sub(" ", html)  # 20 Dec 2026: "\\ninfo@x.com" in a page's script must read as "info@x.com"
     text = re.sub(r"\s{0,3}[\[(]\s{0,3}at\s{0,3}[\])]\s{0,3}", "@", html, flags=re.I)  # spaces capped: see WORDY_AT
     text = re.sub(r"\s{0,3}[\[(]\s{0,3}dot\s{0,3}[\])]\s{0,3}", ".", text, flags=re.I)
     found = [m.split("?")[0] for m in re.findall(r'mailto:([^"\'>\s]+)', text, re.I)]
     found += [_cf_email(h) for h in re.findall(r'data-cfemail=["\']([0-9a-f]+)', html, re.I)]
-    found += TEXT_EMAIL.findall(re.sub(r"<[^>]+>", " ", text))
-    return list(dict.fromkeys(e.strip(" .").lower() for e in found if e))
+    # 16 Dec 2026: inline tags inside an address ("<strong>cre</strong><strong>ativecity@...") are joined, not split
+    joined = re.sub(r"</?(?:strong|b|em|i|span|font|u)\b[^>]*>", "", text, flags=re.I)
+    found += TEXT_EMAIL.findall(re.sub(r"<[^>]+>", " ", joined))
+    return list(dict.fromkeys(clean_address(e) for e in found if e))
 
 
 async def site_emails(http, url: str) -> list[str]:
@@ -894,7 +955,7 @@ def follow_up_email(settings, name: str, link: str, updated: bool = False) -> tu
         body = "\n\n".join(parts)
     if link and updated:
         parts = body.split("\n\n")
-        parts.insert(2, f"Since my last email I've made you a new, updated design for {name}, free and with no "
+        parts.insert(2, f"Since my last email I've made you a new, updated design for {name}, with no "
                         f"obligation: {link}")
         body = "\n\n".join(parts)
     elif link:
@@ -941,15 +1002,18 @@ def rating_problem(subject: str, body: str, p: dict | None) -> str:
     return ""
 
 
-def name_problem(body: str, name: str) -> str:
+def name_problem(body: str, name: str, town: str = "") -> str:
     """4 Dec 2026: the email must be about the business it's going to. Its name (without a branch or town tag) has to
     appear; a free AI rewrite or a mixed-up lead would otherwise greet the wrong shop."""
     if not name:
         return ""
     base = _base_name({"name": name}).lower()
-    words = [w for w in re.findall(r"[a-z0-9]+", base) if len(w) > 2 and w not in ("the", "and", "ltd", "limited")]
+    short = _short_name({"name": name}).lower()  # 16 Dec 2026: "(Head Office)" and ", HQ" tags aren't the name
+    if town:  # 19 Dec 2026: the email greets "My Locksmith" (town dropped), so the town needn't be in it
+        short = _short_name({"name": name, "town": town}).lower() or short
+    words = [w for w in re.findall(r"[a-z0-9]+", short) if len(w) > 2 and w not in ("the", "and", "ltd", "limited")]
     text = re.sub(r"[^a-z0-9]+", " ", body.lower())
-    if base in body.lower() or not words or all(w in text.split() for w in words):
+    if base in body.lower() or short in body.lower() or not words or all(w in text.split() for w in words):
         return ""
     return f"the business name ({_base_name({'name': name})}) isn't in the email"
 
@@ -1181,7 +1245,12 @@ AUTO_SUBJECT = re.compile(r"^\s*(automatic reply|auto[- ]?reply|autoreply|out of
                           r"on (?:annual )?leave|on holiday|auto[- ]?response|automated response)\b|"
                           r"\bout of (?:the )?office\b", re.I)
 AUTO_BODY = re.compile(r"this is an auto(?:mated|matic)[- ](?:reply|response|message)|"
-                       r"\bauto[- ]?reply\b|i am (?:currently )?out of (?:the )?office|i'?m (?:currently )?out of (?:the )?office",
+                       r"\bauto[- ]?reply\b|i am (?:currently )?out of (?:the )?office|i'?m (?:currently )?out of (?:the )?office|"
+                       # 18 Dec 2026: "Thanks for your message! We've received it and will follow up..." (Zendrian)
+                       r"^\W*thanks? (?:you )?for (?:your|the) (?:message|email|enquiry|inquiry|contacting)[^.!]{0,40}[.!]?\s*"
+                       r"we(?:'ve| have) received (?:it|your)|"
+                       r"^\W*we(?:'ve| have) received your (?:message|email|enquiry|inquiry)[^.!]{0,40}"
+                       r"(?:get back|respond|reply|follow up|be in touch)",
                        re.I)
 
 
@@ -1268,12 +1337,20 @@ def watch_bounces(ctx) -> list[str]:
         if not name:
             continue  # not one of Vera's leads (one of the owner's own emails)
         when = alfred_mail._when(h)
-        if when is None or when.date() == uk_now().date():  # only today's bounces count towards today's brake
+        # 18 Dec 2026: each address counts once, on the day it first bounced (Gmail's final notice for a Wednesday
+        # bounce arrived on Friday and tripped Friday's brake)
+        if (when is None or when.date() == uk_now().date()) and not bounced_before(b, to, day):
             today = set(b.get(f"bounced.{day}") or [])  # 4 Dec 2026: older notices filled the first day's count
             b.set(f"bounced.{day}", sorted(today | {to}))
         notes.append(f"{name}'s email {to} bounced (the address doesn't exist), so they won't be emailed there again")
     b.set("bounce.seen", sorted(seen)[-300:])
     return notes
+
+
+def bounced_before(brain, to: str, day: str, days: int = 30) -> bool:
+    """True when this address was already counted as a bounce on an earlier day."""
+    start = date.fromisoformat(day)
+    return any(to in (brain.get(f"bounced.{(start - timedelta(days=n)).isoformat()}") or []) for n in range(1, days + 1))
 
 
 def bounces_on(brain, day: str) -> int:
@@ -1391,13 +1468,13 @@ def reply_draft(kind: str, name: str) -> str:
     hi = f"Hi {name} team,"
     sign = "Thanks,\nAlfred, Kinetic Web Designs"
     drafts = {
-        "interested": "Great to hear. I'll put together your free preview first, so you can see it before you decide "
+        "interested": "Great to hear. I'll put together your preview first, so you can see it before you decide "
                       "anything. Could you reply with the best email or number to send it to?",
         "price": "Completely understand. The rebuild comes inside our monthly care plan, from £20 a month depending on "
-                 "the size of your site, with no big upfront cost, and you can cancel any time. You'll see a free "
+                 "the size of your site, with no big upfront cost, and you can cancel any time. You'll see a "
                  "preview first, so there's nothing to lose by looking.",
         "timing": "No problem at all, thanks for letting me know. Would it be all right if I checked back in a couple "
-                  "of months? Your free preview will still be there whenever you're ready.",
+                  "of months? Your preview will still be there whenever you're ready.",
         "has someone": "That's great that you're looked after. If it's ever useful, small changes (wording, photos, "
                        "prices) are guaranteed live within 2 hours with us, with a preview first. I'll leave it there.",
     }
@@ -1414,7 +1491,7 @@ FREE_TARGET = 100  # owner, 24 Nov 2026 13:42: "First 100 people" (was 10)
 # owner, 3 Dec 2026: no more "free rebuild". We rebuild their site as part of the monthly care plan (£20 one page,
 # £25 up to 5, £30 more), they pick the plan at checkout, no contract, cancel any time; a free preview first.
 FREE_MUST = [("Alfred", "Alfred's signature"), ("Reply STOP", "the opt-out line"),
-             ("care plan", "the care plan"), ("£20 a month", "the care plan price"),
+             ("care plan", "the care plan"), ("£20", "the care plan price"),  # "£20 (about $25) a month" abroad, 20 Dec
              ("cancel any time", "the cancel-any-time line")]
 YES_WORDS = re.compile(r"^\W*(yes|yeah|yep|yh|ya|interested|i'?m interested|sounds good|go ahead|sure|please do)\b", re.I)
 
@@ -1489,9 +1566,10 @@ def free_offer_email(settings, p: dict, contact: str = "") -> tuple[str, str]:
             "the changes only go live once you're happy with them.\n\n"
             # owner, 3 Dec 2026: the rebuild comes as part of the monthly care plan, not free
             "We're Kinetic Web Designs, and we'd like to rebuild your website for you as part of our monthly care "
-            "plan: £20 a month for a one-page site, £25 for up to 5 pages and £30 for more. You pick the plan that "
-            "fits you at checkout, there's no contract and you can cancel any time. We'll make you a free preview "
-            "first, so you can see your new website before you decide.\n\n"
+            f"plan: {_plan_price(p)} a month for a one-page site, {_plan_price(p, 25)} for up to 5 pages and "
+            f"{_plan_price(p, 30)} for more. You pick the plan that "
+            "fits you at checkout, there's no contract and you can cancel any time. We'll make you a preview "
+            "first, so you can see your new website before you pay anything.\n\n"
             "If you're interested, just reply \"yes\", or tell us about your business in two minutes here: "
             f"{free_form_link(name)}\n\nYou can see our work at kineticwebdesigns.co.uk and on Instagram "
             f"@kineticwebdesigns.\n\n{WHAT_WE_DO}\n\n{STAY_LINE}\n\n{tail}")
@@ -1509,8 +1587,8 @@ def free_offer_follow_up(settings, row: dict) -> tuple[str, str] | None:
     name = _base_name({**p, "name": row["name"]})
     body = (f"Hi {row.get('contact_name') or name + ' team'},\n\n"
             f"Just following up on my email about rebuilding the {name} website as part of our monthly care plan, "
-            "from £20 a month depending on the size of your site. There's no contract, you can cancel any time, and "
-            "we'll make you a free preview first.\n\n"
+            f"from {_plan_price(p)} a month depending on the size of your site. There's no contract, you can cancel "
+            "any time, and we'll make you a preview first.\n\n"
             "Whatever you decide, we're happy to look after your website for you: anything you need changed, just "
             "email us and we'll make the changes within 2 hours. We'll send you a preview first, and they only go "
             "live once you're happy.\n\n"
@@ -1537,3 +1615,199 @@ def note_free_yes(brain, name: str, sender: str) -> str:
                 "back to normal paid pricing. The 100: " + ", ".join(y["name"] for y in yes))
     brain.set("settings.free_offer", o)
     return f"FREE OFFER: {name} said yes ({len(yes)} of {target})"
+
+
+# ---- the short cold emails (owner, 15 Dec 2026, approved 20:36: "do it", then "no test it") ------------------
+# Off until the owner says go: brain settings.new_cold_emails = True switches Vera to them. Half the first emails get
+# each subject, and the subject each lead got is kept (brain subject.<email>) so replies can be compared.
+NEW_EMAILS_KEY = "settings.new_cold_emails"
+SUBJECTS = ("{business}'s website", "quick idea for {business}")
+SIGN = "Alfred, Kinetic Web Designs"
+NEXT_IDEA = "a tap-to-call button so phone visitors can ring you in one tap"
+
+
+def _short_name(p: dict) -> str:
+    """The name a person would say: Google names carry keyword tails in another script or after a dash
+    ("B.P. Floor จำหน่าย พร้อมติดตั้ง ...", "STONARTS.D - India's Largest Tiles Store")."""
+    name = _base_name(p)
+    latin = re.match(r"[\x00-\u024f\u2018-\u201f]+", name)
+    if latin and latin.group(0).strip() and len(latin.group(0).strip()) < len(name):
+        name = latin.group(0).strip()
+    elif not (latin and latin.group(0).strip()):
+        # 18 Dec 2026: "ร้านกล้องฟิล์ม UNIT Film Cameras" -> "UNIT Film Cameras" (a Thai prefix went into the subject)
+        tail = re.search(r"[A-Za-z0-9][\x00-\u024f\u2018-\u201f]*$", name)
+        if tail and len(re.findall(r"[A-Za-z]", tail.group(0))) >= 3:
+            name = tail.group(0).strip()
+    name = re.split(r"\s+[-|–—:]\s+", name)[0].strip(" ,.-|")
+    # 18 Dec 2026: "GM Cleaning Services Company Nairobi. House, Office, Mattress, Sofa Set, ..." -> the part before the
+    # keyword list, then without its town and a bare "Company" tail -> "GM Cleaning Services"
+    if name.count(",") >= 2:
+        name = re.split(r"\.\s+|,", name)[0].strip(" ,.") or name
+        name = re.sub(r"\s+company(\s+\w+)?$", "", name, flags=re.I).strip() or name
+    town = str(p.get("town") or "").strip()
+    if town and name.lower().endswith(" " + town.lower()) and len(name) > len(town) + 3:
+        cut = name[: -len(town) - 1].strip()
+        if not re.search(r"\s(of|in|at|the|and|&|on|by|for)$", cut, re.I):
+            name = cut
+    name = re.sub(r"\s*\([^)]*\)\s*$", "", name).strip() or name  # "Swat Aircond (Store)" -> "Swat Aircond"
+    # "Solex Motors Ltd, HQ (Head Office)" -> "Solex Motors" (16 Dec 2026: a branch tag after a comma held the email)
+    name = re.sub(r",\s*(hq|head office|main (office|branch)|headquarters)\.?$", "", name, flags=re.I).strip() or name
+    # "THE ISLAND GARAGE LTD" -> "The Island Garage" (16 Dec 2026: the first new email used the shouty company name)
+    name = re.sub(r"(?<!&)(?<! and)[\s,]+(ltd|limited|llc|inc|plc|pvt|pty|sdn bhd|co)\.?$", "", name, flags=re.I).strip(" ,.")
+    name = re.sub(r"\s*\((m|s|pte|pvt)\)$", "", name, flags=re.I).strip() or name  # "Gold House (M) Sdn Bhd" -> "Gold House"
+    if name.isupper() and len(name) > 4:
+        small = {"AND": "and", "OF": "of", "THE": "The"}
+        name = " ".join(small.get(w) or (w if len(w) <= 3 or "." in w else w.capitalize()) for w in name.split())
+    return name or _base_name(p)
+
+
+def new_emails(brain) -> bool:
+    return bool(brain is not None and brain.get(NEW_EMAILS_KEY, False))
+
+
+def pick_subject(brain, to: str, name: str) -> str:
+    """The A/B subject for this lead: the one it already has, or the one fewer leads have had so far."""
+    key = f"subject.{(to or name).lower()}"
+    had = brain.get(key) if brain is not None else None
+    if had:
+        return had
+    counts = (brain.get("subject_ab.counts") if brain is not None else None) or {"A": 0, "B": 0}
+    which = "A" if counts.get("A", 0) <= counts.get("B", 0) else "B"
+    return SUBJECTS[0 if which == "A" else 1].format(business=name)
+
+
+def note_subject(brain, to: str, subject: str) -> None:
+    """After a first email goes: remember its subject, and which half (A or B) it was in."""
+    if brain is None or not to:
+        return
+    key = f"subject.{to.lower()}"
+    if brain.get(key):
+        return
+    brain.set(key, subject)
+    counts = brain.get("subject_ab.counts") or {"A": 0, "B": 0}
+    which = "B" if subject.lower().startswith("quick idea for") else "A"
+    counts[which] = counts.get(which, 0) + 1
+    brain.set("subject_ab.counts", counts)
+
+
+def _plan_price(p: dict | None, gbp: int = 20) -> str:
+    """'£20' at home, '£20 (about $25)' abroad: the care plan price with its local equivalent (20 Dec 2026)."""
+    cur = world.currency_of((p or {}).get("country") or world.HOME)
+    local = world.local_price(gbp, cur)
+    if local == f"£{gbp}":
+        return local
+    return f"£{gbp} ({local.split(' (')[0]})"
+
+
+def _revamp_price(p: dict | None) -> str:
+    """'£200' at home, '£200 (about $253)' abroad: the approved wording, from the real exchange rates."""
+    cur = world.currency_of((p or {}).get("country") or world.HOME)
+    local = world.local_price(REVAMP_GBP, cur)
+    if local == f"£{REVAMP_GBP}":
+        return local
+    about = local.split(" (")[0]
+    return f"£{REVAMP_GBP} ({about})"
+
+
+def _noticed(p: dict, brain=None) -> str:
+    """The one real thing we noticed about their website, said after "but", from our own check of it."""
+    problem = (kf.biggest_problem(p).get("short") or "").strip()
+    if not problem:
+        extra = (brain.get(f"design.{p.get('id')}") if brain is not None else None) or {}
+        found = [a for a, _ in extra.get("fixes") or []]
+        problem = plain(found[0]) if found and p.get("website") else ""
+    if not problem:
+        return ("your website doesn't show that off yet" if p.get("website") else
+                "you don't have a website yet, so people who find you on Google can't see your work")
+    problem = re.sub(r"^I had a look at your website \(([^)]+)\):\s*", r"on your website (\1), ", problem)
+    problem = re.sub(r"\bgoogle\b", "Google", problem).rstrip(".")
+    return problem[:1].lower() + problem[1:] if problem[:2] in ("Yo", "Th", "It") else problem
+
+
+def _second_idea(p: dict) -> str:
+    """A second real improvement for follow-up 2: the next problem our check found, or the tap-to-call idea (every
+    concept page has a tap-to-call button on the first phone screen, so 'here's how it could look' is true)."""
+    a = p.get("audit") or {}
+    names = [x.get("problem", "") for x in a.get("problems") or []]
+    first = kf.biggest_problem(p).get("key")
+    for start, words, _brief, _label in kf.PLAIN:
+        if start != first and any(n.startswith(start) for n in names):
+            return f"your website {words}".replace("{year}", "")
+    return NEXT_IDEA
+
+
+def _who(p: dict | None, row: dict | None = None) -> str:
+    return st.clean((row or {}).get("contact_name") or (p or {}).get("contact_name") or "", 40) or "there"
+
+
+def _postal(p: dict | None) -> str:
+    """US and Canadian law (CAN-SPAM, CASL) need our postal address in every sales email."""
+    country = (p or {}).get("country") or world.HOME
+    return "\n[your postal address]" if world.rules_of(world.country_code(country) or country) in ("us", "ca") else ""
+
+
+def first_email_v2(settings, p: dict, link: str, brain=None, to: str = "") -> tuple[str, str]:
+    name = _short_name(p)
+    rating, reviews = p.get("rating"), int(p.get("reviews") or 0)
+    if new_company(p) and reviews < 25:
+        hello = f"I saw you've just started {name}. All the best with it, but {_noticed(p, brain)}."
+    elif rating and reviews >= 25:
+        hello = (f"I came across {name} on Google. {float(rating):.1f}★ from {reviews:,} reviews is great, but "
+                 f"{_noticed(p, brain)}.")
+    else:
+        hello = f"I came across {name} on Google. Your customers clearly rate you, but {_noticed(p, brain)}."
+    body = (f"Hi {_who(p)},\n\n{hello}\n\n"
+            f"So I made a new version of your homepage to show what it could look like:\n{link}\n\n"
+            f"If you like it, we can make it live for {_revamp_price(p)}, then look after it from {_plan_price(p)} a month. "
+            "No contract, cancel any time.\n\nWorth a look?\n\n"
+            f"{SIGN}{_postal(p)}\n\n{world.EMAIL_OPT_OUT}")
+    return possessive(pick_subject(brain, to, name), name), possessive(body, name)
+
+
+def follow_up_email_v2(settings, row: dict, link: str, brain=None) -> tuple[str, str] | None:
+    """Weekend follow-ups 1 to 3 (the 3rd is the last), as a reply to the first email. None when they're done."""
+    d = tracker.follow_up_draft(settings, {"business": row["name"], "channel": "email"})
+    if d.get("stop"):
+        return None
+    step = int(row.get("messages") or 1)
+    if step >= 4:
+        return None
+    p = (st.find_prospect(st.rows_of(settings, st.PROSPECTS), row.get("prospect") or row["name"]) or {}) \
+        if settings is not None else {}
+    p = {**p, "name": row["name"]}
+    name = _short_name(p)
+    who = _who(p, row)
+    first = (brain.get(f"subject.{(row.get('email') or '').lower()}") if brain is not None else None) or f"{name}'s website"
+    subject = first if first.lower().startswith("re:") else f"Re: {first}"
+    price = _revamp_price(p)
+    if step == 1:
+        body = (f"Hi {who}, did you get a chance to see the homepage I made for {name}?\n{link}\n\n"
+                f"Happy to change anything on it: colours, photos, wording. Making it live is {price}.")
+    elif step == 2:
+        body = (f"Hi {who}, one more idea: {_second_idea(p)}. Here's how it could look:\n{link}\n\n"
+                f"Still {price} to make it live. Should I keep it up for you?")
+    else:
+        body = (f"Hi {who}, I'll take your page down soon so I don't keep filling your inbox. If you'd like it, just "
+                f"reply \"yes\" and it's yours for {price}.\n\nEither way, all the best with {name}.")
+    body += f"\n\n{SIGN}{_postal(p)}\n\n{world.EMAIL_OPT_OUT}"
+    return possessive(subject, name), possessive(body, name)
+
+
+V2_MUST = [("Alfred", "Alfred's signature"), ("Reply STOP", "the opt-out line"), (f"£{REVAMP_GBP}", "the £200 price")]
+
+
+def rule_check_v2(subject: str, body: str, link: str, first: bool, name: str = "") -> list[str]:
+    """Vera's checks for the short emails: the same never-list, spam checks and link check; the must-haves are the
+    signature, the opt-out, the £200 price and (first email) the concept link."""
+    problems = [why for text, why in V2_MUST if text.lower() not in body.lower()]
+    problems += [why for rx, why in NEVER if rx.search(body) or rx.search(subject)]
+    if re.search(r"\bfree\b", f"{subject}\n{body}", re.I):
+        problems.append("the word free")
+    # 20 Dec 2026: only the first email must carry the link; the 3rd (last) follow-up is written without it
+    if first and link and link not in body:
+        problems.append("the mock-up link is missing")
+    if not subject or len(subject) > 120:
+        problems.append("a missing or overlong subject")
+    if len(body) > 1500:
+        problems.append("it's too long for the short email")
+    return problems + spam_problems(subject, body, name)
