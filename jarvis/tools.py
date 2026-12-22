@@ -38,6 +38,7 @@ import arcade_cards
 import arcade_words
 import bots
 import claudetools
+import research
 import comms_skills
 import browser
 import desktop
@@ -171,6 +172,10 @@ import design_webmenu
 import design_offer
 import design_tabs
 import design_article
+import design_story
+import design_estimate
+import design_casestudy
+import design_holiday
 import instagram_dms
 import kinetic_briefing
 import kinetic_premium
@@ -445,7 +450,7 @@ ABILITIES += [design, design_extract, design_contrast, design_palette, design_ty
               design_compare, design_areas, design_signup, design_notice, design_trust,
               design_products, design_video, design_news, design_versus, design_map, design_events,
               design_jobs, design_quickbar, design_quote, design_webmenu, design_offer, design_tabs,
-              design_article,
+              design_article, design_story, design_estimate, design_casestudy, design_holiday,
               skillscan]  # design tools
 ABILITIES += [alfred_mail, alfred_replies]  # Alfred's own email account and reply drafts for new mail
 ABILITIES += [kinetic_site]  # the Kinetic website: sign-ups, briefs, email series, ad plans
@@ -464,6 +469,7 @@ ABILITIES += [standing]  # owner, 24 Nov 2026: what he's told to stop, sticks
 ABILITIES += [askclaude]  # owner, 24 Nov 2026: Alfred can ask Claude (read-only) when he is stuck
 ABILITIES += [bots, higgsfield_guide]  # every bot in one window, and the Higgsfield guide
 ABILITIES += [hq_control]  # owner, 22 Dec 2026: "add all capabilities to alfred": HQ's switches, checks and Wren's DM list
+ABILITIES += [research]  # owner, 22 Dec 2026: deep research, several searches, clean page text, numbered sources
 ABILITIES += [claudetools]  # Claude's free tools: web search/fetch on every route, Word/Excel/PowerPoint/PDF
 
 
