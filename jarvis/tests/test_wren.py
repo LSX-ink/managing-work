@@ -86,6 +86,15 @@ def test_start_now_is_today_only():
     assert not wren.gate(d, b, at(19))["ok"]
 
 
+def test_after_hours_only_when_told_and_today_only():
+    d = mk()
+    assert not wren.gate(d, FakeBrain(), at(22))["ok"]
+    b = FakeBrain({"wren.after_hours.2026-12-07": True})
+    assert wren.gate(d, b, at(22))["ok"] and wren.gate(d, b, at(6))["ok"]
+    assert not wren.gate(d, b, at(22, day=8))["ok"]
+    assert not wren.gate(d, FakeBrain({"wren.after_hours.2026-12-07": True, "wren.stopped": "x"}), at(22))["ok"]
+
+
 def test_outbound_checks():
     a = {"name": "Acme Plumbing"}
     short, story, full = wren.finch_texts("Acme Plumbing", "your website takes a while to load on a phone")

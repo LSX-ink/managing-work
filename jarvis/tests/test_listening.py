@@ -194,3 +194,29 @@ def test_opening_with_listen_starts_hands_free():
     out = subprocess.run(["node", "-e", HANDS_FREE_SCRIPT, str(MAIN), json.dumps(cases)], capture_output=True,
                          text=True, check=True).stdout
     assert json.loads(out) == [True, True, True, False, False, False]
+
+
+NUMBER_SCRIPT = """
+const src = require('fs').readFileSync(process.argv[1], 'utf8').replace(/\\r\\n/g, '\\n');
+const line = src.split('\\n').find((l) => l.startsWith('const NUMBER_REPEAT = '));
+eval(line.replace('const NUMBER_REPEAT', 'globalThis.NUMBER_REPEAT'));
+const a = src.indexOf('// numbersToSay start'), b = src.indexOf('// numbersToSay end');
+eval(src.slice(a, b).replace('function numbersToSay', 'globalThis.numbersToSay = function'));
+const [said, answers] = JSON.parse(process.argv[2]);
+console.log(JSON.stringify([said.map((t) => NUMBER_REPEAT.test(t)), answers.map((t) => numbersToSay(t))]));
+"""
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs node")
+def test_what_was_that_number_again_reads_the_digits_back():
+    said = ["What was that number again?", "Alfred, say the phone number again slowly", "repeat that reference please",
+            "sorry, what's the code again", "read me the number", "what number is K", "say that again"]
+    answers = ["Their number is 07700 900123.", "Your booking reference is AB123456, gate 12.",
+               "It's 42.", "No numbers here.", "Call 0121 496 0000 or 0121 496 0000."]
+    run = subprocess.run(["node", "-e", NUMBER_SCRIPT, str(MAIN), json.dumps([said, answers])],
+                         capture_output=True, text=True, check=True)
+    matched, spoken = json.loads(run.stdout)
+    assert matched == [True, True, True, True, True, False, False]
+    assert spoken == [["0 7 7, 0 0 9, 0 0 1, 2 3"], ["A B, 1 2 3, 4 5 6", "12"], ["42"], [], ["0 1 2, 1 4 9, 6 0 0, 0 0"]]
+    src = MAIN.read_text(encoding="utf-8")
+    assert "NUMBER_REPEAT.test(text.trim()) && forMe && repeatNumbers()" in src

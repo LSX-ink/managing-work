@@ -40,6 +40,7 @@ import screen
 import reminders
 import standing
 import timers
+import thinking
 import tiktok
 import tools
 import selfupdate
@@ -70,6 +71,23 @@ LOGIN_TRIES = 5  # wrong passwords in a row before that address has to wait
 LOGIN_LOCK = 600  # seconds it waits
 MAX_ALERTS = 30  # notifications kept for the page
 TURNS = {"running": 0}  # answers in progress, so a restart after an update waits for them
+AWAY_AFTER = 120  # seconds with no Alfred page open before heads-ups go to the phone instead of waiting
+
+
+def away(app: FastAPI) -> bool:
+    """True when nobody has had an Alfred page open for a couple of minutes (so he can't be heard)."""
+    return not app.state.pages and time.monotonic() - app.state.last_page >= AWAY_AFTER
+
+
+def reachable(app: FastAPI) -> bool:
+    """True when a heads-up can reach the user now: a page is open, or they're away and it can go to the phone."""
+    return bool(app.state.pages) or (away(app) and alerts.away_pushes(settings))
+
+
+async def say_recovery(app: FastAPI, note: str) -> None:
+    """After a crash or freeze restart, say so once a page has had a moment to reconnect."""
+    await asyncio.sleep(20)
+    await announce(app, note, "health")
 
 
 @asynccontextmanager
@@ -79,26 +97,33 @@ async def lifespan(app: FastAPI):
     app.state.pages = {}  # open pages: id(WebSocket) -> (WebSocket, its speak function, its Brain)
     app.state.alerts = []  # notifications shown on the page, newest last
     app.state.alert_ids = itertools.count(1)
+    app.state.last_page = time.monotonic()  # gives the HUD time to open after a start before counting him "away"
     memory.starter_extras(settings)
     asyncio.get_running_loop().run_in_executor(None, alfredmem.take_snapshot, settings)  # starts his memory too
     watchers = alerts.start(settings, lambda text, kind: announce(app, text, kind))
     timers.set_announcer(lambda text, kind: announce(app, text, kind))
     helpers.set_context(app.state.client, lambda text, kind: announce(app, text, kind))
     watchers.append(asyncio.create_task(reminders.watch(settings, lambda text, kind: announce(app, text, kind),
-                                                        lambda: bool(app.state.pages))))
+                                                        lambda: reachable(app))))
     watchers.append(asyncio.create_task(kinetic_outreach.watch(settings, lambda text, kind: announce(app, text, kind),
-                                                               lambda: bool(app.state.pages))))  # daily follow-ups
+                                                               lambda: reachable(app))))  # daily follow-ups
     watchers.append(asyncio.create_task(kinetic_briefing.watch(
-        settings, lambda text, kind, shown=None: announce(app, text, kind, shown), lambda: bool(app.state.pages))))
+        settings, lambda text, kind, shown=None: announce(app, text, kind, shown), lambda: reachable(app))))
     watchers.append(asyncio.create_task(kinetic_calendar.watch(settings, lambda text, kind: announce(app, text, kind),
-                                                               lambda: bool(app.state.pages))))  # post-day reminders
+                                                               lambda: reachable(app))))  # post-day reminders
     watchers.append(asyncio.create_task(instagram_dms.watch(settings, app.state.http,  # replies to Instagram DMs
                                                             lambda text, kind: announce(app, text, kind))))
     watchers.append(tiktokstudio.start(settings, app.state.client, app.state.http, lambda text, kind: announce(app, text, kind)))
     if settings.health_alerts:  # the drive filling up, HQ or the website going down
         watchers.append(asyncio.create_task(health.watch(settings, lambda text, kind: announce(app, text, kind))))
+    if settings.thinking:  # every so often he looks things over and raises one useful suggestion
+        watchers.append(asyncio.create_task(thinking.watch(
+            settings, app.state.client, lambda text, kind: announce(app, text, kind),
+            lambda: [a["text"] for a in app.state.alerts if a["kind"] != "thought"], lambda: reachable(app))))
     if settings.auto_restart:  # a git pull is picked up by itself: no Ctrl+C and starting again by hand
         watchers.append(asyncio.create_task(selfupdate.watch(ROOT, lambda: TURNS["running"] > 0)))
+    if note := selfupdate.take_note(ROOT):  # he crashed or froze and was started again: say so
+        watchers.append(asyncio.create_task(say_recovery(app, note)))
     if settings.now_playing:
         watchers.append(asyncio.create_task(nowplaying.watch(lambda song: broadcast(app, {"type": "nowplaying", **song}))))
     yield
@@ -161,7 +186,8 @@ async def announce(app: FastAPI, text: str, kind: str = "phone", shown: str | No
     app.state.alerts = [*app.state.alerts, item][-MAX_ALERTS:]
     if standing.is_quiet(settings, f"{text} {shown or ''}", kind):  # the user said to stop these: list it, say nothing
         return
-    if alerts.pushes(settings, kind):  # the ones that matter reach the phone too, in the background
+    if alerts.pushes(settings, kind) or (away(app) and alerts.away_pushes(settings, kind)):
+        # the ones that matter reach the phone too, in the background; when nobody's at the HUD, all of them do
         asyncio.get_running_loop().create_task(alerts.push(settings, shown or text, kind))
     if not app.state.pages:
         print(f"  Jarvis (no page open): {text}", flush=True)
@@ -705,6 +731,7 @@ async def websocket(ws: WebSocket):
         pass
     finally:
         ws.app.state.pages.pop(id(ws), None)
+        ws.app.state.last_page = time.monotonic()
         task.cancel()
         for fut in pending.values():
             if not fut.done():
@@ -719,7 +746,7 @@ if __name__ == "__main__":
     if settings.auto_restart and selfupdate.CHILD_FLAG not in sys.argv:
         # This copy only keeps the server running: it starts it again by itself after an update.
         try:
-            sys.exit(selfupdate.supervise(__file__, settings.host, settings.port))
+            sys.exit(selfupdate.supervise(__file__, settings.host, settings.port, settings.freeze_minutes * 60))
         except KeyboardInterrupt:
             sys.exit(0)
 

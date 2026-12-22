@@ -38,6 +38,8 @@ import arcade_cards
 import arcade_words
 import bots
 import claudetools
+import research
+import comms_skills
 import browser
 import desktop
 import calcmaths
@@ -152,6 +154,28 @@ import design_stats
 import design_gallery
 import design_team
 import design_cta
+import design_compare
+import design_areas
+import design_signup
+import design_notice
+import design_trust
+import design_products
+import design_video
+import design_news
+import design_versus
+import design_map
+import design_events
+import design_jobs
+import design_quickbar
+import design_quote
+import design_webmenu
+import design_offer
+import design_tabs
+import design_article
+import design_story
+import design_estimate
+import design_casestudy
+import design_holiday
 import instagram_dms
 import kinetic_briefing
 import kinetic_premium
@@ -189,6 +213,7 @@ import freelance_work
 import habits
 import helpers
 import higgsfield_guide
+import hq_control
 import homediary
 import homehouse
 import homekitchen
@@ -289,6 +314,7 @@ import trackers
 import trackers_life
 import trackers_views
 import widgets
+import thinking
 import todo
 import travel_guide
 import travel_papers
@@ -342,10 +368,10 @@ CHAT_CORNERS = ("top-left", "top-right", "bottom-left", "bottom-right")
 
 # Ability modules. Each has tool_definitions() -> list, NAMES (a set of tool names) and
 # run_tool(name, args, settings, http) -> str | list, sync or async. Add new abilities here.
-ABILITIES = [todo, habits, money, notesearch, screen, helpers]
+ABILITIES = [thinking, todo, habits, money, notesearch, screen, helpers]
 # Always in front of Alfred. Every other ability is "deferred": Alfred finds it with tool search when he needs it,
 # so hundreds of abilities don't slow down every reply.
-ALWAYS_LOADED = {todo, habits, money, notesearch, screen, helpers, tiktokstudio, alfredmem, askclaude, desktop, standing, play}  # headline abilities, never searched for
+ALWAYS_LOADED = {thinking, todo, habits, money, notesearch, screen, helpers, tiktokstudio, alfredmem, askclaude, desktop, standing, play}  # headline abilities, never searched for
 ABILITIES += [worktools_projects, worktools_board, worktools_time, worktools_meetings]  # work
 ABILITIES += [travel_trips, travel_papers, travel_guide]  # travel
 ABILITIES += [modes, modes_practice, modes_learning, modes_debate]  # modes
@@ -355,6 +381,7 @@ ABILITIES += [sports_live, sports_teams, sports_scoring, sports_games]  # sports
 ABILITIES += [media_show, media_find, media_files, media_pictures]  # files-and-media
 ABILITIES += [webview_look, webview_places, webview_listen, webview_food]  # web-in-alfred
 ABILITIES += [news_bulletin]  # news bulletin
+ABILITIES += [comms_skills]  # communication skills (about 1,000)
 ABILITIES += [finance_budget, finance_pots, finance_plan, finance_friends]  # money-plus
 ABILITIES += [calcmaths, calcunits, calcmoney, calcrandom]  # calculators
 ABILITIES += [dates, dates_saved]  # time-and-dates
@@ -420,6 +447,10 @@ ABILITIES += [design, design_extract, design_contrast, design_palette, design_ty
               design_cookies, design_pages, design_faq, design_pricing, design_testimonials,
               design_contact, design_hero, design_footer, design_header,
               design_services, design_steps, design_stats, design_gallery, design_team, design_cta,
+              design_compare, design_areas, design_signup, design_notice, design_trust,
+              design_products, design_video, design_news, design_versus, design_map, design_events,
+              design_jobs, design_quickbar, design_quote, design_webmenu, design_offer, design_tabs,
+              design_article, design_story, design_estimate, design_casestudy, design_holiday,
               skillscan]  # design tools
 ABILITIES += [alfred_mail, alfred_replies]  # Alfred's own email account and reply drafts for new mail
 ABILITIES += [kinetic_site]  # the Kinetic website: sign-ups, briefs, email series, ad plans
@@ -437,6 +468,8 @@ ABILITIES += [play]  # owner, 24 Nov 2026: "play X" plays, not just searches
 ABILITIES += [standing]  # owner, 24 Nov 2026: what he's told to stop, sticks
 ABILITIES += [askclaude]  # owner, 24 Nov 2026: Alfred can ask Claude (read-only) when he is stuck
 ABILITIES += [bots, higgsfield_guide]  # every bot in one window, and the Higgsfield guide
+ABILITIES += [hq_control]  # owner, 22 Dec 2026: "add all capabilities to alfred": HQ's switches, checks and Wren's DM list
+ABILITIES += [research]  # owner, 22 Dec 2026: deep research, several searches, clean page text, numbered sources
 ABILITIES += [claudetools]  # Claude's free tools: web search/fetch on every route, Word/Excel/PowerPoint/PDF
 
 

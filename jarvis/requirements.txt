@@ -37,5 +37,7 @@ python-docx>=1.1
 openpyxl>=3.1
 python-pptx>=1.0
 pypdf>=5.0
+# 22 Dec 2026: better research and writing checks (research.py); optional at runtime
+trafilatura>=2.0  # Apache-2.0: clean main text, date and author of a web page
 # 4 Dec 2026: opentelemetry-api 1.46.0 breaks fastapi 0.165 (get_logger() TypeError on every web request)
 opentelemetry-api<1.46

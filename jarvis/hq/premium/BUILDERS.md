@@ -17,6 +17,7 @@ and builds them in parallel. This file is the brief every builder reads first. I
 - Make each page its own design, never a shared template. Every page gets a bespoke 3D scene tied to something only that business has, with animation all through. Never use a generic wrench, pipe, plug, house, hammer, padlock, plate or snowflake.
 - Never repeat a 3D idea from USED_3D_IDEAS.md. Add yours to it when you finish (one line, the date and the idea).
 - It must clearly beat their current website. If their site is already excellent, don't build. Report "strong site" with the reason.
+- Quick check first (owner, 15 Dec 2026): whoever starts builders runs `python -m hq.premium.prescreen "<name>" "<website>"` before handing a lead to a builder. "hold" or "strong" means no builder is started; only "build" leads reach you. A builder that finds a hold or strong site anyway should stop within a few page reads and report, not read the whole site.
 - Use British English for UK leads and the local spelling elsewhere. Sign off as Kinetic Web Designs. Never mention Claude, AI or Alfred anywhere on the page.
 - Booking and call buttons go to their real booking link or phone. Trades get a big tap-to-call button with their real number in the first screen.
 - Add `<meta name="robots" content="noindex, nofollow">`. The page lives at `<site_folder>\m\<slug>\index.html`, where site_folder comes with the lead from `python -m hq.builds next` (kinetic-live unless HQ's settings.mockup_host names the second mock-ups site).

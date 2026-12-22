@@ -55,6 +55,8 @@ ACTIONS = ["find", "audit", "prospects", "prospect", "mark", "add_lead", "forget
 STATUSES = ["new", "lead", "contacted", "client", "not interested"]
 NOMINATIM = "https://nominatim.openstreetmap.org/search"
 OVERPASS = "https://overpass-api.de/api/interpreter"
+# 22 Dec 2026: overpass-api.de gave 406s and timeouts all morning and Hawk failed 6 runs in a row; try mirrors next
+OVERPASS_MIRRORS = ("https://overpass.kumi.systems/api/interpreter", "https://overpass.private.coffee/api/interpreter")
 PLACES = "https://places.googleapis.com/v1/places:searchText"
 PLACES_FIELDS = ",".join(f"places.{f}" for f in (  # the fewest fields: the field mask sets the price of each call
     "id", "displayName", "formattedAddress", "websiteUri", "nationalPhoneNumber", "internationalPhoneNumber",
@@ -670,13 +672,18 @@ async def geocode(http: httpx.AsyncClient, place: str) -> tuple[float, float, st
 
 async def nearby(http: httpx.AsyncClient, lat: float, lon: float, radius: int, kind: str, town: str,
                  country: str = "") -> list[dict]:
-    try:
-        r = await http.post(OVERPASS, data={"data": overpass_query(lat, lon, radius, kind)}, headers=OSM_HEADERS,
-                            timeout=40)
-        r.raise_for_status()
-        elements = r.json().get("elements", [])
-    except (httpx.HTTPError, ValueError):
-        raise ValueError("The OpenStreetMap business search is busy; try again in a minute.") from None
+    elements = None
+    for url in (OVERPASS, *OVERPASS_MIRRORS):
+        try:
+            r = await http.post(url, data={"data": overpass_query(lat, lon, radius, kind)}, headers=OSM_HEADERS,
+                                timeout=40)
+            r.raise_for_status()
+            elements = r.json().get("elements", [])
+            break
+        except (httpx.HTTPError, ValueError):
+            continue
+    if elements is None:
+        raise ValueError("The OpenStreetMap business search is busy; try again in a minute.")
     out, seen = [], set()
     for e in elements:
         b = business_of(e, town, country)

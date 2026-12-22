@@ -15,6 +15,7 @@ import httpx
 
 import aboutyou
 import standing
+import thinking
 import calcmaths
 import calcunits
 import agenda
@@ -201,7 +202,7 @@ Showing things: when the user asks to see or show something, or it's easier to r
 
 New abilities: if the user asks for something none of your tools (including ones found by search) can do, or to change how you work, don't just say you can't. Call request_new_ability with a clear description, then tell them in a sentence that Claude will build it and it will arrive as an update.
 
-{identity_section(settings)}{pc_section(settings)}When a message starts with "[activate]", the user has just arrived: greet them to suit the time of day, give the weather in a sentence (temperature, sky, how it feels), sum up their open tasks in one sentence without reading them all out, mention any delivery expected today if one is listed, today's calendar events and any reminders later today, and add a light remark.{aboutyou.prompt_section(settings)}{names.prompt_section()}{alfredmem.prompt_section(settings)}{standing.prompt_section(settings)}"""
+{identity_section(settings)}{pc_section(settings)}When a message starts with "[activate]", the user has just arrived: greet them to suit the time of day, give the weather in a sentence (temperature, sky, how it feels), sum up their open tasks in one sentence without reading them all out, mention any delivery expected today if one is listed, today's calendar events and any reminders later today, and add a light remark.{aboutyou.prompt_section(settings)}{names.prompt_section()}{alfredmem.prompt_section(settings)}{thinking.prompt_section(settings)}{standing.prompt_section(settings)}"""
 
 
 def identity_section(settings: Settings) -> str:
@@ -427,6 +428,10 @@ _SET_TIMER = re.compile(_NAME + r"(?:(?:can you |please )?(?:set|start) (?:a |th
 _CHECK_TIMER = re.compile(_NAME + r"(?:how long(?: is)? left(?: on (?:the|my) timers?)?|how(?:'s| is) (?:the|my) timer"
                           r"(?: doing)?|check (?:the |my )?timers?|time left on (?:the|my) timer)" + _END, re.I)
 _CANCEL_TIMER = re.compile(_NAME + r"(?:cancel|stop|clear) (?:the |my )?timer" + _END, re.I)
+_CANCEL_ALL_TIMERS = re.compile(_NAME + r"(?:(?:cancel|stop|clear|kill|turn off|get rid of) (?:all|every|both)(?: of)? (?:the |my )?timers?|"
+                                r"(?:cancel|stop|clear|kill|turn off) (?:all )?(?:the |my )?timers,? all of them|(?:cancel|clear|stop) my timers)" + _END, re.I)
+_NEXT_TIMER = re.compile(_NAME + r"(?:(?:which|what) timer (?:finishes|ends|goes off|rings|is) (?:next|first)|(?:which|what)(?:'s| is) the next timer(?: to go off)?|"
+                         r"what(?:'s| is) next to go off)" + _END, re.I)
 _LABEL = r"(?P<label>[a-z][a-z ]{0,30}?)"
 _SET_NAMED_TIMER = re.compile(_NAME + r"(?:(?:set|start) )?(?:a |an |the )?(?:" + _LABEL + r" timer (?:for )?" + _AMOUNT + " " + _UNIT
                               + r"|timer (?:for )?" + _AMOUNT.replace("(", "(?P<n2>", 1) + " " + _UNIT.replace("(", "(?P<u2>", 1)
@@ -436,6 +441,12 @@ _CHECK_NAMED_TIMER = re.compile(_NAME + r"(?:how long(?: is)? left on (?:the |my
                                 + _LABEL.replace("<label>", "<label2>") + r" timer(?: doing)?)" + _END, re.I)
 _ADD_TIMER = re.compile(_NAME + r"(?P<way>add|put|take|knock) (?:another )?" + _AMOUNT + " " + _UNIT + r" (?:on|onto|to|off|from) (?:the |my )?"
                         + r"(?:" + _LABEL + r" )?timer" + _END, re.I)
+_PAUSE_TIMER = re.compile(_NAME + r"(?:pause|hold|freeze) (?:the |my )?(?:" + _LABEL + r" )?timer" + _END, re.I)
+_RESUME_TIMER = re.compile(_NAME + r"(?:(?:resume|unpause|un-pause|continue|carry on with) (?:the |my )?(?:" + _LABEL + r" )?timer"
+                           r"|(?:start|put) (?:the |my )?(?:" + _LABEL.replace("<label>", "<label2>") + r" )?timer (?:going )?(?:again|back on))" + _END, re.I)
+_REPEAT_TIMER = re.compile(_NAME + r"(?:(?:restart|repeat|redo|reset) (?:the |that |my )?(?:" + _LABEL + r" )?timer|(?:the )?same timer again"
+                           r"|(?:set|do) (?:that|the same|the|my) (?:" + _LABEL.replace("<label>", "<label2>") + r" )?timer again|another one of (?:those|them)"
+                           r"|(?:set |do )?(?:the )?same (?:one )?again)" + _END, re.I)
 _TIMER_COUNT = re.compile(_NAME + r"(?:how many timers (?:do I have|are (?:there )?(?:running|on|set|going))(?: running)?|what timers (?:do I have|are (?:running|on|set))(?: running)?)" + _END, re.I)
 
 
@@ -468,7 +479,11 @@ _REMIND_AT = re.compile(_NAME + r"(?:remind me " + _DAY + r"at (?:" + _CLOCK + r
                         r" (?:to |that |about )(?P<what>.+?))" + _END, re.I)
 _LIST_REMINDERS = re.compile(_NAME + r"(?:what reminders (?:do I have|have I got|are (?:there|set))|what are my reminders|"
                              r"(?:list|read|tell me) (?:all )?my reminders|(?:do I have )?any reminders)" + _END, re.I)
-_CANCEL_REMINDER = re.compile(_NAME + r"(?:cancel|delete|remove) (?:the |my )?reminder (?:to |about |for )(?P<words>.+?)" + _END, re.I)
+_CANCEL_REMINDER = re.compile(_NAME + r"(?:(?:cancel|delete|remove|scrap|get rid of) (?:the |my )?(?:reminder (?:to |about |for )(?P<words>.+?)|(?P<words2>[a-z' ]+?) reminder)"
+                              r"|I (?:don'?t|do not) need (?:the |my )?(?:reminder (?:to |about |for )(?P<words3>.+?)|(?P<words4>[a-z' ]+?) reminder)(?: any ?more)?)" + _END, re.I)
+_REMINDER_UNDO = re.compile(_NAME + r"(?:undo that|undo|(?:bring|put) (?:it|that|them|the reminders?|my reminders?) back|"
+                            r"I didn'?t mean (?:that|to cancel (?:it|that|the reminders?))|un ?cancel (?:it|that|the reminders?))" + _END, re.I)
+_CANCELLED_REMINDERS: dict = {"items": [], "at": float("-inf")}  # so "undo that" can bring a cancelled reminder back
 
 
 def _clock_reminder(m: re.Match, settings: Settings) -> str:
@@ -501,9 +516,190 @@ _NEXT_REMINDER = re.compile(_NAME + r"(?:when(?:'s| is) my next reminder|what(?:
                             r"|what(?:'s| is) next on my reminders|when(?:'s| is) the next reminder)" + _END, re.I)
 
 
+_DAY_REMINDERS = re.compile(_NAME + r"(?:what reminders (?:do I have|have I got|are (?:there|set))|what(?:'s| is| are) my reminders|"
+                            r"(?:list|read|tell me) (?:all )?my reminders|(?:do I have |have I got )?any reminders) (?:for )?(?P<day>today|tomorrow|this (?:morning|afternoon|evening)|tonight)" + _END, re.I)
+_CLEAR_REMINDERS = re.compile(_NAME + r"(?:cancel|delete|remove|clear|get rid of) (?:all (?:of )?(?:my |the )?|every )reminders?(?: (?P<day>today|tomorrow))?|clear (?:my |the )?reminders(?: (?P<day2>today|tomorrow))?" + _END, re.I)
+
+
+def _reminders_by_day(said: str, settings: Settings, now: dt.datetime | None = None) -> str | None:
+    """'What reminders have I got today?', 'any reminders tomorrow?', 'what reminders are there tonight?' and
+    'cancel all my reminders (tomorrow)'. Alarms are left alone when clearing reminders: 'cancel my alarms' does those."""
+    now = now or dt.datetime.now()
+    m = _DAY_REMINDERS.match(said) or _CLEAR_REMINDERS.match(said)
+    if not m:
+        return None
+    word = (m.groupdict().get("day") or m.groupdict().get("day2") or "").lower()
+    day = now.date() + dt.timedelta(days=1 if word == "tomorrow" else 0)
+    part = {"this morning": (0, 12), "this afternoon": (12, 18), "this evening": (18, 24), "tonight": (18, 24)}.get(word, (0, 24))
+    found = reminders.load(settings)
+    def wanted(r, alarms_too):
+        at = reminders.parse_when(r["at"])
+        return (not word or (at.date() == day and part[0] <= at.hour < part[1])) and (alarms_too or not r["text"].startswith(ALARM))
+    when = {"": "", "today": " today", "tomorrow": " tomorrow"}.get(word, " " + word)
+    if _CLEAR_REMINDERS.match(said):
+        gone = [r for r in found if wanted(r, False)]
+        if not gone:
+            return f"You haven't got any reminders{when} to cancel."
+        reminders.save(settings, [r for r in found if r not in gone])
+        return f"Cancelled {len(gone)} reminder{'s' if len(gone) != 1 else ''}{when}." + (" Your alarms are still set." if any(r["text"].startswith(ALARM) for r in found) else "")
+    hits = sorted((r for r in found if wanted(r, True)), key=lambda r: r["at"])
+    if not hits:
+        return f"No reminders{when}."
+    said_ones = [f"{r['at'][11:]} {'alarm' + r['text'][len(ALARM):] if r['text'].startswith(ALARM) else r['text']}" for r in hits]
+    return f"{len(hits)} reminder{'s' if len(hits) != 1 else ''}{when}: " + "; ".join(said_ones) + "."
+
+
+_WHICH_REMINDER = r"(?:my |the )?(?:reminder (?:about|to|for) (?P<w1>.+?)|(?P<w2>[a-z' ]+?) reminder)"
+_MOVE_TO = re.compile(_NAME + r"(?:move|change|put|switch|reschedule|make) " + _WHICH_REMINDER +
+                      r" (?:to|for|till|until) (?:(?P<day>today|tonight|tomorrow)(?: at)? ?)?(?:(?P<h>\d{1,2})(?:[:.](?P<m>\d{2}))? ?(?P<ap>a\.?m\.?|p\.?m\.?)?)?(?: (?P<day2>today|tonight|tomorrow))?" + _END, re.I)
+_MOVE_BY = re.compile(_NAME + r"(?:(?P<dir>push|put|move|bring|knock) " + _WHICH_REMINDER +
+                      r" (?P<way>back|forward|later|earlier)(?: by)? (?P<n>\d+|a|an|one|half an?) (?P<unit>minutes?|mins?|hours?|days?)" +
+                      r"|(?P<dir2>push|put|move) " + _WHICH_REMINDER.replace("w1", "w3").replace("w2", "w4") +
+                      r" (?P<way2>back|forward) (?P<n2>\d+|a|an|one|half an?) (?P<unit2>minutes?|mins?|hours?|days?))" + _END, re.I)
+_FILLER_WORDS = {"the", "my", "a", "an", "to", "about", "for"}
+
+
+_FIND_REMINDER = re.compile(_NAME + r"(?:when(?:'s| is| does) " + _WHICH_REMINDER + r"(?: set for| due| going off| go off)?"
+                            r"|what time(?:'s| is) " + _WHICH_REMINDER.replace("w1", "w3").replace("w2", "w4") +
+                            r"|(?:have I got|do I have|did I set|is there) (?:a |any )?reminders? (?:about|to|for) (?P<w5>.+?))" + _END, re.I)
+
+
+def _find_reminder(said: str, settings: Settings, now: dt.datetime | None = None) -> str | None:
+    """'When's my reminder about the bins?', 'what time is the dentist reminder?', 'have I got a reminder to call Mum?'
+    and 'did I set a reminder for the dentist?': says when it goes off without reading out the whole list."""
+    m = _FIND_REMINDER.match(said)
+    if not m:
+        return None
+    words = next(g for g in (m.groupdict().get(k) for k in ("w1", "w2", "w3", "w4", "w5")) if g)
+    wanted = [w for w in re.findall(r"\w+", words.lower()) if w not in _FILLER_WORDS]
+    if not wanted or wanted == ["next"]:
+        return None  # "when's my next reminder" has its own answer
+    hits = sorted((r for r in reminders.load(settings) if not r["text"].startswith(ALARM)
+                   and all(w in r["text"].lower() for w in wanted)), key=lambda r: r["at"])
+    if not hits:
+        return f"No, there's no reminder about {words.strip()}." if m["w5"] else f"I can't find a reminder about {words.strip()}."
+    now = now or dt.datetime.now()
+    said_ones = []
+    for r in hits[:3]:
+        extra = "" if r.get("repeat", "once") == "once" else f", repeating {r['repeat']}"
+        said_ones.append(f"{r['text']}, {reminders.spoken_time(reminders.parse_when(r['at']), now)}{extra}")
+    lead = "Yes: " if m["w5"] else ""
+    if len(hits) == 1:
+        return f"{lead}{said_ones[0]}."
+    return f"{lead}{len(hits)} reminders match: " + "; ".join(said_ones) + "."
+
+
+def _move_reminder(said: str, settings: Settings, now: dt.datetime | None = None) -> str | None:
+    """'Move my reminder about the bins to 8 pm', 'change the dentist reminder to tomorrow',
+    'push my reminder about the oven back 10 minutes', 'bring the bins reminder forward an hour'.
+    Alarms keep their own commands; a repeating reminder keeps repeating from its new time."""
+    to, by = _MOVE_TO.match(said), _MOVE_BY.match(said)
+    m = to or by
+    if not m:
+        return None
+    if to and not (to["h"] or to["day"] or to["day2"]):
+        return None
+    words = next(g for g in (m.groupdict().get(k) for k in ("w1", "w2", "w3", "w4")) if g)
+    wanted = [w for w in re.findall(r"\w+", words.lower()) if w not in _FILLER_WORDS]
+    found = reminders.load(settings)
+    hits = [r for r in found if not r["text"].startswith(ALARM) and wanted and all(w in r["text"].lower() for w in wanted)]
+    if not hits:
+        return f"I can't find a reminder about {words.strip()}."
+    if len(hits) > 1:
+        return "More than one reminder matches that: " + "; ".join(r["text"] for r in hits) + ". Say a bit more of it."
+    hit = hits[0]
+    now = (now or dt.datetime.now()).replace(second=0, microsecond=0)
+    old = reminders.parse_when(hit["at"])
+    if to:
+        day = (to["day"] or to["day2"] or "").lower()
+        at = old
+        if day:
+            at = dt.datetime.combine(now.date() + dt.timedelta(days=1 if day == "tomorrow" else 0), old.time())
+        if to["h"]:
+            hour, minute = int(to["h"]), int(to["m"] or 0)
+            if hour > 23 or minute > 59 or (to["ap"] and not 1 <= hour <= 12):
+                return "That isn't a time I recognise."
+            if to["ap"]:
+                hour = hour % 12 + (12 if to["ap"].lower().startswith("p") else 0)
+            elif day == "tonight" and hour < 12:
+                hour += 12
+            base = at if day else old
+            at = base.replace(hour=hour, minute=minute)
+            if not day and not to["ap"] and hour <= 12 and at <= now:
+                at += dt.timedelta(hours=12)  # "move it to 8" said at 3 pm means 8 tonight
+            if not day and at <= now:
+                at += dt.timedelta(days=1)
+    else:
+        n = (by["n"] or by["n2"]).lower()
+        unit = (by["unit"] or by["unit2"]).lower()
+        way = (by["way"] or by["way2"]).lower()
+        amount = 0.5 if n.startswith("half") else 1 if not n.isdigit() else int(n)
+        step = dt.timedelta(days=amount) if unit.startswith("d") else dt.timedelta(hours=amount) if unit.startswith("h") else dt.timedelta(minutes=amount)
+        at = old - step if way in ("forward", "earlier") else old + step
+    if at <= now:
+        return "That time has already passed, so I've left it as it was."
+    if at > now + dt.timedelta(days=366):
+        return "Reminders can be up to a year ahead."
+    hit["at"] = at.strftime("%Y-%m-%d %H:%M")
+    reminders.save(settings, found)
+    return f"Moved it to {reminders.spoken_time(at, now)}: {hit['text']}."
+
+
+_EVERY = (r"(?P<rep>every ?day|every morning|every evening|every night|daily|every weekday|on weekdays|weekdays|each day"
+          r"|every (?P<wd>monday|tuesday|wednesday|thursday|friday|saturday|sunday)|on (?P<wd2>monday|tuesday|wednesday|thursday|friday|saturday|sunday)s)")
+_WHAT = r"(?:to |that |about )(?P<what>.+?)"
+_REMIND_EVERY = [re.compile(_NAME + r"remind me " + _EVERY + r" at (?:" + _CLOCK + r") " + _WHAT + _END, re.I),
+                 re.compile(_NAME + r"remind me " + _WHAT + r",? " + _EVERY + r" at (?:" + _CLOCK + r")" + _END, re.I),
+                 re.compile(_NAME + r"remind me " + _WHAT + r",? at (?:" + _CLOCK + r") " + _EVERY + _END, re.I),
+                 re.compile(_NAME + _EVERY + r" at (?:" + _CLOCK + r"),? remind me " + _WHAT + _END, re.I)]
+
+
+def _repeating_reminder(said: str, settings: Settings, now: dt.datetime | None = None) -> str | None:
+    """'Remind me every day at 8 am to take my tablets', 'remind me to put the bins out every Monday at 7 pm',
+    'remind me every weekday at 9 to check the post': a reminder that comes back."""
+    m = next((m for p in _REMIND_EVERY if (m := p.match(said))), None)
+    if not m:
+        return None
+    if m.group("h24"):
+        hour, minute = int(m.group("h24")), int(m.group("m24"))
+    else:
+        hour, minute = int(m.group("h")), int(m.group("m") or 0)
+        if not 1 <= hour <= 12 or minute > 59:
+            return "That isn't a time I recognise."
+        hour = hour % 12 + (12 if m.group("ap").lower().startswith("p") else 0)
+    now = (now or dt.datetime.now()).replace(second=0, microsecond=0)
+    at = now.replace(hour=hour, minute=minute)
+    rep = m.group("rep").lower()
+    day = (m.group("wd") or m.group("wd2") or "").lower()
+    if day:
+        repeat = "weekly"
+        at += dt.timedelta(days=(_WEEKDAYS.index(day) - now.weekday()) % 7)
+        if at <= now:
+            at += dt.timedelta(days=7)
+    else:
+        repeat = "weekdays" if "weekday" in rep else "daily"
+        while at <= now or (repeat == "weekdays" and at.weekday() >= 5):
+            at += dt.timedelta(days=1)
+    try:
+        said_back = reminders.add(settings, at.strftime("%Y-%m-%d %H:%M"), m.group("what").strip(), repeat=repeat, now=now)
+    except ValueError as exc:
+        return str(exc)
+    if day:
+        said_back = said_back.replace(", and every week after", f", and every {day.capitalize()} after")
+    return said_back.replace("remind them", "remind you")
+
+
 def _more_reminders(said: str, settings: Settings) -> str | None:
     """'Remind me at 7 pm to call Mum', 'remind me on Friday at 9 am to pay rent', 'remind me in 3 days to…',
     'what's my next reminder?', 'what reminders do I have?' and 'cancel the reminder about the bins'."""
+    if (found := _reminders_by_day(said, settings)) is not None:
+        return found
+    if (moved := _move_reminder(said, settings)) is not None:
+        return moved
+    if (where := _find_reminder(said, settings)) is not None:
+        return where
+    if (every := _repeating_reminder(said, settings)) is not None:
+        return every
     if m := _REMIND_AT.match(said):
         return _clock_reminder(m, settings)
     if m := _REMIND_DAYS.match(spoken_numbers(said)):
@@ -523,8 +719,49 @@ def _more_reminders(said: str, settings: Settings) -> str | None:
     if _LIST_REMINDERS.match(said):
         return reminders.listing(settings)
     if m := _CANCEL_REMINDER.match(said):
-        return reminders.cancel(settings, m.group("words"))
+        return _cancel_reminder(settings, next(g for g in (m["words"], m["words2"], m["words3"], m["words4"]) if g))
+    if _REMINDER_UNDO.match(said):
+        return _uncancel_reminder(settings)
     return None
+
+
+def _cancel_reminder(settings: Settings, words: str) -> str:
+    """'Cancel the reminder about the bins', 'cancel the dentist reminder' or 'I don't need the bins reminder any more'.
+    What goes is kept for 10 minutes so "undo that" can put it back."""
+    wanted = [w for w in re.findall(r"\w+", words.lower()) if w not in _FILLER_WORDS] or re.findall(r"\w+", words.lower())
+    found = reminders.load(settings)
+    gone = [r for r in found if wanted and all(w in r["text"].lower() for w in wanted)]
+    if not gone:
+        return "No reminder matches that. " + reminders.listing(settings)
+    reminders.save(settings, [r for r in found if r not in gone])
+    _CANCELLED_REMINDERS.update(items=gone, at=time.monotonic())
+    return "Cancelled: " + "; ".join(r["text"] for r in gone) + '. Say "undo that" if you didn\'t mean it.'
+
+
+def _uncancel_reminder(settings: Settings, now: dt.datetime | None = None) -> str | None:
+    """'Undo that' within 10 minutes of cancelling a reminder puts it back, unless a shopping list clear or a
+    ticked-off job came after it (those have their own "undo that"). A one-off whose time has passed is not put back."""
+    stamp = _CANCELLED_REMINDERS["at"]
+    if not _CANCELLED_REMINDERS["items"] or time.monotonic() - stamp > 600 \
+            or stamp < max(_CLEARED_SHOPPING["at"], _TICKED_TODO["at"]):
+        return None
+    now = now or dt.datetime.now()
+    back, missed = [], []
+    for r in _CANCELLED_REMINDERS["items"]:
+        when = reminders.parse_when(r["at"])
+        if r.get("repeat", "once") == "once" and when <= now:
+            missed.append(r["text"])
+        else:
+            back.append(r)
+    _CANCELLED_REMINDERS.update(items=[], at=float("-inf"))
+    if back:
+        reminders.save(settings, reminders.load(settings) + back)
+    said = ""
+    if back:
+        said = "Put back: " + "; ".join(f"{r['text']}, {reminders.spoken_time(reminders.parse_when(r['at']), now)}" for r in back) + "."
+    if missed:
+        said += (" " if said else "") + "Its time has already passed, so I didn't put back: " + "; ".join(missed) + "."
+    return said
 
 
 _ALARM_SET = re.compile(_NAME + r"(?:(?:set|make|put on|start) (?:an |my |the |a )?alarm (?:for|at) |wake me(?: up)? (?:at )?|get me up (?:at )?)"
@@ -680,6 +917,46 @@ _SHOP_READ = re.compile(_NAME + r"(?:what(?:'s| is) on " + _LIST + r"|(?:read|sh
 
 _SHOP_HAVE = re.compile(_NAME + r"(?:(?:is|are) (?:there )?(?:any |some )?(?P<item>[a-z' -]+?) on " + _LIST
                         + r"|(?:have I|have we|did I|did we) (?:got |put |added |add |put down )(?:any |some )?(?P<item2>[a-z' -]+?) (?:on|to) " + _LIST + r")" + _END, re.I)
+_SHOP_CLEAR = re.compile(_NAME + r"(?:(?:clear|empty|wipe|scrap|delete|start) (?:out )?(?:all of |everything on )?" + _LIST + r"(?: again| out)?|(?:clear|empty|wipe) (?:out )?(?:the |my )?shopping"
+                         r"|(?:start|begin) (?:a )?(?:new|fresh) shopping list|I'?ve (?:done|finished|got) (?:the |all the )?shopping|I'?ve got everything on " + _LIST + r")" + _END, re.I)
+_SHOP_UNDO = re.compile(_NAME + r"(?:undo that|undo|put (?:it|them|that|everything|the shopping list|my shopping list) back|bring (?:back )?(?:the |my )?shopping list(?: back)?|"
+                        r"I didn'?t mean (?:that|to clear it)|(?:get|give) (?:me )?(?:the |my )?shopping list back)" + _END, re.I)
+_CLEARED_SHOPPING: dict = {"items": [], "at": 0.0}  # so "undo that" can bring a cleared list back
+_SHOP_SWAP = re.compile(_NAME + r"(?:(?:swap|change|replace) (?P<old>[a-z0-9' -]+?) (?:for|to|with) (?P<new>[a-z0-9' -]+?) on " + _LIST
+                        + r"|on " + _LIST + r",? (?:swap|change|replace) (?P<old2>[a-z0-9' -]+?) (?:for|to|with) (?P<new2>[a-z0-9' -]+?))" + _END, re.I)
+_SHOP_MORE = re.compile(_NAME + r"(?:oh,? |um,? )?(?:(?:and|also|plus)(?: also)?,?(?: (?:add|put|get))?(?: some)? (?P<items>.+?)(?:,? (?:too|as well))?"
+                        r"|(?:add|put|get) (?P<items2>.+?),? (?:too|as well))" + _END, re.I)
+_NOT_SHOPPING = re.compile(r"^(?:what|what's|how|when|where|who|why|which|is|are|can|could|would|will|do|does|did|tell|set|remind|cancel|"
+                           r"stop|start|play|turn|open|call|text|send|it|that|this|then|you|i|i'm|me|the time)\b", re.I)
+_LAST_SHOP_ADD: dict = {"at": float("-inf"), "list": "shopping"}  # "add milk to the shopping list" ... "and eggs" adds to the same list
+# for 2 minutes; "list" says which list was added to last ("shopping" or "todo"), so "and call the bank" follows a to-do add
+_NOT_A_JOB = re.compile(r"^(?:what|what's|how|when|where|who|why|which|is|are|can|could|would|will|do|does|did|tell|set|remind|cancel|"
+                        r"stop|start|play|turn|open|it|that|this|then|you|i|i'm|me|the time)\b", re.I)
+
+
+def _more_for(which: str, said: str, most_words: int, not_item: re.Pattern, split=None) -> list[str] | None:
+    """The items of a follow-up like "and eggs", when the last add (within 2 minutes) was to this list."""
+    if not (m := _SHOP_MORE.match(said)) or _LAST_SHOP_ADD["list"] != which or time.monotonic() - _LAST_SHOP_ADD["at"] >= 120:
+        return None
+    more = (split or _spoken_items)(m.group("items") or m.group("items2"))
+    if more and all(len(i.split()) <= most_words and not not_item.match(i)
+                    and not re.search(r"\blist\b|to-?do|remind|timer|alarm", i, re.I) for i in more):
+        return more
+    return None
+_SCRATCH = re.compile(_NAME + r"(?:no,? |oops,? |sorry,? |wait,? |actually,? )*(?:scratch that|strike that|cross that out|take (?:that|it|them|those) (?:back )?off(?: again)?"
+                      r"(?: the list)?|remove (?:that|it|them|those)(?: again)?|delete (?:that|it|them|those)|I didn'?t say that|that'?s not what I said"
+                      r"|I didn'?t (?:want|ask for) (?:that|those|it|them))" + _END, re.I)
+
+
+def _scratch_for(which: str, said: str) -> list[str] | None:
+    """What the last add put on this list, when "scratch that" comes within 2 minutes of it."""
+    if not _SCRATCH.match(said) or _LAST_SHOP_ADD["list"] != which or time.monotonic() - _LAST_SHOP_ADD["at"] >= 120:
+        return None
+    added = _LAST_SHOP_ADD.get("added") or []
+    _LAST_SHOP_ADD.update(at=float("-inf"), added=[])
+    return added or None
+
+
 _SHOP_COUNT = re.compile(_NAME + r"how many (?:things|items|bits) (?:are )?(?:there )?(?:on|in) " + _LIST + _END, re.I)
 
 
@@ -691,12 +968,47 @@ def _spoken_items(said: str) -> list[str]:
 def _shopping_answer(said: str, settings: Settings) -> str | None:
     """'Add milk and eggs to the shopping list', 'take milk off the shopping list', 'what's on the shopping list?'"""
     try:
-        if m := _SHOP_ADD.match(said):
-            return shopping.add(settings, _spoken_items(m.group("items")))
+        m = _SHOP_ADD.match(said)
+        more = None if m else _more_for("shopping", said, 4, _NOT_SHOPPING)
+        if m or more:
+            before = {i.lower() for i in shopping.items(settings)}
+            answer = shopping.add(settings, more or _spoken_items(m.group("items")))
+            _LAST_SHOP_ADD.update(at=time.monotonic(), list="shopping",
+                                  added=[i for i in shopping.items(settings) if i.lower() not in before])
+            return answer
+        if added := _scratch_for("shopping", said):
+            gone = {a.lower() for a in added}
+            shopping._write(settings, [i for i in shopping.items(settings) if i.lower() not in gone])
+            return f"Okay, I've taken {_said_list(added)} off the shopping list."
         if m := _SHOP_REMOVE.match(said):
             return shopping.remove(settings, _spoken_items(m.group("a") or m.group("b") or m.group("c")))
     except ValueError as exc:
         return str(exc)
+    if _SHOP_CLEAR.match(said):
+        n = len(shopping.items(settings))
+        if not n:
+            return "The shopping list is already empty."
+        _CLEARED_SHOPPING.update(items=shopping.items(settings), at=time.monotonic())
+        _CANCELLED_REMINDERS.update(items=[], at=float("-inf"))  # "undo that" now means this
+        shopping.clear(settings)
+        return f"Cleared the shopping list. That was {n} item{'s' if n != 1 else ''}. Say \"undo that\" if you didn't mean it."
+    if _SHOP_UNDO.match(said) and _CLEARED_SHOPPING["items"] and time.monotonic() - _CLEARED_SHOPPING["at"] < 600 \
+            and _CLEARED_SHOPPING["at"] > max(_TICKED_TODO["at"], _CANCELLED_REMINDERS["at"]):
+        back = _CLEARED_SHOPPING["items"]
+        _CLEARED_SHOPPING.update(items=[], at=0.0)
+        shopping.add(settings, back)
+        return f"Put the shopping list back: {_said_list(back)}."
+    if m := _SHOP_SWAP.match(said):
+        was, now_ = (m.group("old") or m.group("old2")).strip(), (m.group("new") or m.group("new2")).strip()
+        found = shopping.items(settings)
+        hit = next((i for i in found if i.lower() == was.lower()), None) or next((i for i in found if was.lower() in i.lower()), None)
+        if not hit:
+            return f"{was[0].upper() + was[1:]} isn't on the list."
+        if any(i.lower() == now_.lower() for i in found if i != hit):
+            shopping.remove(settings, [hit])
+            return f"Took {hit} off. {now_[0].upper() + now_[1:]} was already on the list."
+        shopping._write(settings, [now_ if i == hit else i for i in found])
+        return f"Swapped {hit} for {now_} on the shopping list."
     if m := _SHOP_HAVE.match(said):
         said_item = (m.group("item") or m.group("item2")).strip()
         item = said_item.lower()
@@ -2700,7 +3012,13 @@ _START_WATCH = re.compile(_NAME + r"(?:(?:start|begin|restart|reset|set) " + _WA
 _CHECK_WATCH = re.compile(_NAME + r"(?:how long (?:has|is|on) " + _WATCH + r"(?: been)?(?: running| going| on)?|"
                           r"(?:check|what(?:'s| is)) " + _WATCH + r"(?: at| on| say| time)?|" + _WATCH + r" time)" + _END, re.I)
 _LAP_WATCH = re.compile(_NAME + r"(?:lap|split|lap time|take a lap|mark a lap)" + _END, re.I)
-_STOP_WATCH = re.compile(_NAME + r"(?:stop|end|finish|cancel|pause) " + _WATCH + _END, re.I)
+_LAP_REPORT = re.compile(_NAME + r"(?:what (?:were|are) (?:my |the )?(?:lap|split)(?: times)?s?|(?:read|tell me|give me) (?:out )?(?:my |the )?(?:lap|split)(?: times)?s?"
+                         r"|what was (?:my |the )?(?P<which>fastest|quickest|best|slowest|worst|average|last) (?:lap|split)(?: time)?"
+                         r"|(?:which|what) (?:was|is) (?:my |the )?(?P<which2>fastest|quickest|slowest) (?:lap|split))" + _END, re.I)
+_STOP_WATCH = re.compile(_NAME + r"(?:stop|end|finish|cancel) " + _WATCH + _END, re.I)
+_PAUSE_WATCH = re.compile(_NAME + r"(?:pause|hold|freeze) " + _WATCH + _END, re.I)
+_RESUME_WATCH = re.compile(_NAME + r"(?:(?:resume|unpause|un-pause|continue|carry on with) " + _WATCH
+                           + r"|(?:start|put) " + _WATCH + r" (?:going )?again)" + _END, re.I)
 
 
 def _timer_answer(said: str, settings: Settings) -> str | None:
@@ -2710,8 +3028,18 @@ def _timer_answer(said: str, settings: Settings) -> str | None:
         return timers.check_stopwatch()
     if _STOP_WATCH.match(said):
         return timers.stop_stopwatch()
+    if _PAUSE_WATCH.match(said):
+        return timers.pause_stopwatch()
+    if _RESUME_WATCH.match(said):
+        return timers.resume_stopwatch()
     if _LAP_WATCH.match(said):
         return timers.lap_stopwatch()
+    if m := _LAP_REPORT.match(said):
+        return timers.lap_report((m.group("which") or m.group("which2") or "all").lower())
+    if (found := _timer_until(said, settings)) is not None:
+        return found
+    if (found := _timer_rings_at(said)) is not None:
+        return found
     if m := _SET_TIMER.match(said):
         groups = [g for g in m.groups() if g]
         seconds = 1800 if not groups else _seconds(groups[0], groups[1])
@@ -2722,11 +3050,23 @@ def _timer_answer(said: str, settings: Settings) -> str | None:
     if _CHECK_TIMER.match(said):
         running = list(timers.timers.values())
         if len(running) == 1:
-            left = timers.spoken(running[0].ends - time.monotonic())
-            return f"{left} left on the {'' if running[0].label == 'timer' else running[0].label + ' '}timer."
+            left = timers.spoken(timers.left(running[0]))
+            return (f"{left} left on the {'' if running[0].label == 'timer' else running[0].label + ' '}timer."
+                    + (" It's paused." if running[0].paused is not None else ""))
         return timers.list_timers()
+    if _CANCEL_ALL_TIMERS.match(said):
+        return timers.cancel_all()
+    if _NEXT_TIMER.match(said):
+        return timers.next_up()
     if _CANCEL_TIMER.match(said):
         return timers.cancel_timer()
+    if (m := _PAUSE_TIMER.match(said)) and (m.group("label") or "").lower() not in _NOT_LABELS:
+        return timers.pause_timer(m.group("label") or "")
+    if (m := _REPEAT_TIMER.match(said)) and (label := m.group("label") or m.group("label2") or "").lower() not in _NOT_LABELS \
+            and ("timer" in said.lower() or time.monotonic() - timers.last_set["at"] < 1800):  # "same again" only soon after a timer
+        return timers.repeat_timer(settings, label)
+    if (m := _RESUME_TIMER.match(said)) and (label := m.group("label") or m.group("label2") or "").lower() not in _NOT_LABELS:
+        return timers.resume_timer(settings, label)
     if m := _TIMER_COUNT.match(said):
         n = len(timers.timers)
         return "No timers are running." if not n else f"1 timer is running. {timers.list_timers()}" if n == 1 \
@@ -2739,7 +3079,7 @@ def _timer_answer(said: str, settings: Settings) -> str | None:
         return timers.cancel_timer(m.group("label"))
     if (m := _CHECK_NAMED_TIMER.match(said)) and (label := (m.group("label") or m.group("label2")).lower()) not in _NOT_LABELS:
         timer = timers.timers.get(label)
-        return (f"{timers.spoken(timer.ends - time.monotonic())} left on the {timer.label} timer." if timer
+        return (f"{timers.spoken(timers.left(timer))} left on the {timer.label} timer." if timer
                 else f"There's no {label} timer. {timers.list_timers()}")
     if (m := _SET_NAMED_TIMER.match(said)) and (label := (m.group("label") or m.group("label2"))).lower() not in _NOT_LABELS:
         n, unit = (m.group(2), m.group(3)) if m.group("label") else (m.group("n2"), m.group("u2"))
@@ -2751,6 +3091,65 @@ def _timer_answer(said: str, settings: Settings) -> str | None:
 
 
 _NOT_LABELS = {"a", "an", "the", "my", "new", "another", "this", "that"}
+
+
+_TIMER_CLOCK = r"(?P<h>\d{1,2})(?:[:.](?P<m>\d{2}))? ?(?P<ap>a\.?m\.?|p\.?m\.?)?"
+_TIMER_UNTIL = re.compile(_NAME + r"(?:(?:set|start|put on|make) )?(?:a |the |my )?(?:(?P<label>[a-z]+) )?timer (?P<how>until|till|til|for|to go off at|that goes off at|to ring at) "
+                          + _TIMER_CLOCK + r"(?: (?P<day>today|tonight|this (?:afternoon|evening)))?" + _END, re.I)
+_TIMER_RINGS_AT = re.compile(_NAME + r"(?:when|what time) (?:will|does|is) (?:the |my )?(?:(?P<label>[a-z]+) )?timers? (?:go(?:ing)? off|finish(?:ing)?|ring(?:ing)?|end(?:ing)?|done|be done|due)" + _END, re.I)
+
+
+def _timer_until(said: str, settings: Settings, now: dt.datetime | None = None) -> str | None:
+    """'Set a timer until 3 pm', 'pasta timer till half past 5', 'set a timer for 6:15': counts down to a clock time.
+    Without am/pm the next time that clock shows is meant; "for 10" alone stays a question for Claude."""
+    m = _TIMER_UNTIL.match(spoken_clocks(said))
+    if not m or (m["label"] or "").lower() in _NOT_LABELS:
+        return None
+    if m["how"].lower() == "for" and not (m["m"] or m["ap"]):
+        return None  # "a timer for 10" is minutes, not a clock
+    hour, minute = int(m["h"]), int(m["m"] or 0)
+    if minute > 59 or hour > 23 or (m["ap"] and not 1 <= hour <= 12):
+        return "That isn't a time I recognise."
+    now = now or dt.datetime.now()
+    if m["ap"]:
+        hours = [hour % 12 + (12 if m["ap"].lower().startswith("p") else 0)]
+    elif hour <= 12:
+        hours = [hour % 12 + 12] if m["day"] else [hour % 12, hour % 12 + 12]
+    else:
+        hours = [hour]
+    picks = [now.replace(hour=h, minute=minute, second=0, microsecond=0) + dt.timedelta(days=d) for d in (0, 1) for h in hours]
+    target = min(t for t in picks if t > now)
+    seconds = (target - now).total_seconds()
+    try:
+        timers.set_timer(settings, seconds, m["label"] or "", remember=False)
+    except ValueError as exc:
+        return str(exc)
+    name = "The timer" if not m["label"] else f"The {m['label']} timer"
+    when = target.strftime("%H:%M") + (" tomorrow" if target.date() != now.date() else "")
+    return f"{name} goes off at {when}, in {timers.spoken(round(seconds / 60) * 60)}."
+
+
+def _timer_rings_at(said: str, now: dt.datetime | None = None) -> str | None:
+    """'When will my timer go off?' / 'what time does the pasta timer finish?': the clock time, not just what's left."""
+    m = _TIMER_RINGS_AT.match(said)
+    if not m:
+        return None
+    label = (m["label"] or "").lower()
+    if not timers.timers:
+        return "No timers are running."
+    picked = [timers.timers[label]] if label and label in timers.timers else list(timers.timers.values())
+    if label and label not in timers.timers and label not in _NOT_LABELS:
+        return f"There's no {label} timer. {timers.list_timers()}"
+    now = now or dt.datetime.now()
+    parts = []
+    for t in sorted(picked, key=timers.left):
+        name = "the timer" if t.label == "timer" else f"the {t.label} timer"
+        if t.paused is not None:
+            parts.append(f"{name} is paused with {timers.spoken(timers.left(t))} left")
+        else:
+            parts.append(f"{name} goes off at {(now + dt.timedelta(seconds=timers.left(t))).strftime('%H:%M')}")
+    said_back = "; ".join(parts) + "."
+    return said_back[0].upper() + said_back[1:]
 
 
 def _ordinal(n: int) -> str:
@@ -3260,6 +3659,56 @@ _PARK_ASK = re.compile(_NAME + r"(?:where(?:'d| did) I (?:park|leave the car)(?:
                        r"|where have I parked(?: the car)?)" + _END, re.I)
 _PARK_DONE = re.compile(_NAME + r"(?:I(?:'ve| have)? got the car(?: back)?|I(?:'ve| have)? picked (?:up )?the car(?: up)?|"
                         r"(?:forget|clear) where I parked)" + _END, re.I)
+_PARK_PAID = re.compile(_NAME + r"(?:(?:my |the )?(?:parking|parking ticket|ticket|pay and display)(?: ticket)? (?:runs out|expires|ends|is up|is till|is until|goes till|lasts till) "
+                        r"(?:at )?(?:" + _CLOCK + r")|I(?:'ve| have) (?:paid for|got|bought) " + _AMOUNT.replace("(", "(?P<amt>", 1) + r" (?P<unit>hours?|hrs?|minutes?|mins?)"
+                        r"(?: of| on the| on my)? parking|I(?:'ve| have) got parking (?:until|till) (?:" + _CLOCK.replace("(?P<", "(?P<b_") + r"))" + _END, re.I)
+_PARK_LEFT = re.compile(_NAME + r"(?:how long (?:have I got|do I have|is) left on (?:my |the )?(?:parking|parking ticket|ticket)|when does (?:my |the )?(?:parking|parking ticket|ticket) "
+                        r"(?:run out|expire|end)|how long until (?:my |the )?(?:parking|parking ticket|ticket) (?:runs out|expires))" + _END, re.I)
+_PARK_NOTE = "your parking runs out at"
+
+
+def _parking_clock(m: re.Match, pre: str = "") -> tuple[int, int] | None:
+    g = lambda k: m.group(pre + k)
+    if g("h24"):
+        return int(g("h24")), int(g("m24"))
+    if not g("h"):
+        return None
+    hour, minute = int(g("h")), int(g("m") or 0)
+    if not 1 <= hour <= 12 or minute > 59:
+        return None
+    return hour % 12 + (12 if g("ap").lower().startswith("p") else 0), minute
+
+
+def _parking_paid(m: re.Match, settings: Settings, now: dt.datetime | None = None) -> str:
+    """'My parking runs out at 3 pm' / 'I've paid for 2 hours parking': note when, and remind 10 minutes before."""
+    import homestore as hs
+    import household_meters
+    now = (now or dt.datetime.now()).replace(second=0, microsecond=0)
+    if m.group("unit"):
+        until = now + dt.timedelta(seconds=_seconds(m.group("amt"), m.group("unit")))
+    else:
+        clock = _parking_clock(m) or _parking_clock(m, "b_")
+        if not clock:
+            return "That isn't a time I recognise."
+        until = now.replace(hour=clock[0], minute=clock[1])
+        if until <= now:
+            until += dt.timedelta(days=1)
+    if until - now > dt.timedelta(hours=24):
+        return "Parking can be up to 24 hours ahead."
+    spot = hs.load(settings, household_meters.PARKING, {})
+    if spot.get("cleared"):
+        spot = {}
+    spot["until"] = until.isoformat(timespec="minutes")
+    hs.save(settings, household_meters.PARKING, spot)
+    found = [r for r in reminders.load(settings) if not r["text"].startswith(_PARK_NOTE)]
+    reminders.save(settings, found)
+    warn = until - dt.timedelta(minutes=10)
+    if warn <= now:
+        warn = until
+    reminders.add(settings, warn.strftime("%Y-%m-%d %H:%M"), f"{_PARK_NOTE} {until:%H:%M}", now=now)
+    return (f"Okay, your parking runs out at {until:%H:%M}." + (f" I'll remind you at {warn:%H:%M}." if warn != until else " I'll remind you then."))
+
+
 _PUT_SAVE = re.compile(_NAME + r"(?:remember (?:that )?)?(?:I(?:'ve| have)? (?:just )?(?:put|left|hidden|hid|stored|stashed|placed) "
                        + _THING + r" " + _SPOT + r"|" + _THING.replace("own>", "own2>").replace("thing>", "thing2>")
                        + r" (?:is|are|(?:'s|'re)) (?:kept |stored |hidden )?" + _SPOT.replace("spot>", "spot2>") + r"|I keep "
@@ -3296,6 +3745,127 @@ def _spot_back(spot: str) -> str:
     return re.sub(r"\bI\b", "you", spot)
 
 
+_DONE_FILE = "done-last.json"
+_DONE_VERBS = {"fed": "feed", "feed": "feed", "watered": "water", "water": "water", "taken": "take", "took": "take",
+               "take": "take", "walked": "walk", "walk": "walk", "changed": "change", "change": "change",
+               "cleaned": "clean", "clean": "clean", "charged": "charge", "charge": "charge", "paid": "pay", "pay": "pay",
+               "emptied": "empty", "empty": "empty", "washed": "wash", "wash": "wash", "topped up": "top up",
+               "top up": "top up", "checked": "check", "check": "check", "hoovered": "hoover", "hoover": "hoover",
+               "mowed": "mow", "mown": "mow", "mow": "mow", "put out": "put out", "defrosted": "defrost",
+               "defrost": "defrost", "descaled": "descale", "descale": "descale", "serviced": "service", "service": "service"}
+_DONE_PAST = {"feed": "fed", "take": "took", "pay": "paid", "empty": "emptied", "top up": "topped up", "mow": "mowed",
+              "put out": "put out"}
+_DONE_VERB = r"(?P<verb>" + "|".join(sorted(map(re.escape, _DONE_VERBS), key=len, reverse=True)) + r")"
+_DONE_LOG = re.compile(_NAME + r"(?:(?:log|note|record|mark down|write down) (?:that )?I(?:'ve| have)? (?:just )?|I(?:'ve| have) just |I just )"
+                       + _DONE_VERB + r" (?P<obj>[a-z0-9' ]+?)" + _END, re.I)
+_DONE_ASK = re.compile(_NAME + r"(?:when (?:did I last|was the last time I|did I|have I last) " + _DONE_VERB.replace("verb", "v1") + r" (?P<o1>[a-z0-9' ]+?)(?: last)?"
+                       r"|how long (?:has it been |is it |ago (?:was it )?)?since I (?:last )?" + _DONE_VERB.replace("verb", "v2") + r" (?P<o2>[a-z0-9' ]+?)"
+                       r"|(?:have|did) I " + _DONE_VERB.replace("verb", "v3") + r" (?P<o3>[a-z0-9' ]+?) (?P<today>today|yet|this morning|tonight|this week))" + _END, re.I)
+_DONE_FILLER = {"the", "my", "your", "a", "an", "our", "some"}
+_DONE_COUNT = re.compile(_NAME + r"how many times (?:have I|did I) " + _DONE_VERB + r" (?P<obj>[a-z0-9' ]+?) (?P<span>today|this week|this month|in the last (?:7|seven) days|in the last week)" + _END, re.I)
+_DONE_TODAY = re.compile(_NAME + r"(?:what (?:have I|did I) (?:done|do|get done|logged)(?: so far)? today|what(?:'s| have) I (?:logged|ticked off) today)" + _END, re.I)
+_DONE_FORGET = re.compile(_NAME + r"(?:forget (?:that )?I " + _DONE_VERB + r" (?P<obj>[a-z0-9' ]+?)|I (?:didn'?t|haven'?t) (?:actually |really )?" + _DONE_VERB.replace("verb", "v2") + r" (?P<obj2>[a-z0-9' ]+?)(?: yet| after all)?)" + _END, re.I)
+KEEP_DONE_TIMES = 60
+
+
+def _done_words(obj: str) -> list[str]:
+    return [w for w in re.findall(r"[a-z0-9']+", obj.lower()) if w not in _DONE_FILLER]
+
+
+def _done_past(verb: str) -> str:
+    return _DONE_PAST.get(verb) or (verb + "d" if verb.endswith("e") else verb + "ed")
+
+
+def _done_when(at: dt.datetime, now: dt.datetime) -> str:
+    days = (now.date() - at.date()).days
+    day = "today" if days == 0 else "yesterday" if days == 1 else f"on {at:%A}" if days < 7 else f"on {at.day} {at:%B}"
+    mins = int((now - at).total_seconds() // 60)
+    ago = ("just now" if mins < 1 else f"{mins} minute{'s' if mins != 1 else ''} ago" if mins < 60
+           else f"{mins // 60} hour{'s' if mins // 60 != 1 else ''} ago" if mins < 48 * 60
+           else f"{days} days ago")
+    return f"{day} at {at:%H:%M}, {ago}"
+
+
+def _done_last_answer(said: str, settings: Settings, now: dt.datetime | None = None) -> str | None:
+    """'I've just fed the cat', 'log that I took my tablets', 'I just watered the plants' note the time; 'when did I last
+    feed the cat?', 'how long since I changed the bed?' and 'have I taken my tablets today?' read it back.
+    Kept in done-last.json in the memory folder, the newest time for each thing."""
+    if not getattr(settings, "memory_dir", None):
+        return None
+    import homestore as hs
+    now = (now or dt.datetime.now()).replace(second=0, microsecond=0)
+    if m := _DONE_LOG.match(said):
+        verb, words = _DONE_VERBS[m.group("verb").lower()], _done_words(m.group("obj"))
+        if not words:
+            return None
+        done = hs.load(settings, _DONE_FILE, {})
+        key = verb + " " + " ".join(words)
+        was = done.pop(key, {})
+        stamp = now.strftime("%Y-%m-%d %H:%M")
+        times = ([t for t in was.get("times", [was["at"]] if was.get("at") else []) if t != stamp] + [stamp])[-KEEP_DONE_TIMES:]
+        done[key] = {"verb": verb, "obj": _spot_back(m.group("obj")), "at": stamp, "times": times}
+        while len(done) > 100:
+            done.pop(next(iter(done)))
+        hs.save(settings, _DONE_FILE, done)
+        return f"Noted, you {_done_past(verb)} {done[key]['obj']} at {now:%H:%M}."
+    if _DONE_TODAY.match(said):
+        today = now.strftime("%Y-%m-%d")
+        found = sorted((v["at"][11:], v) for v in hs.load(settings, _DONE_FILE, {}).values() if v.get("at", "").startswith(today))
+        if not found:
+            return "Nothing logged yet today. Say something like \"I've just fed the cat\" and I'll keep track."
+        return "Today you " + _said_list([f"{_done_past(v['verb'])} {v['obj']} at {t}" for t, v in found]) + "."
+    if m := _DONE_FORGET.match(said):
+        verb = _DONE_VERBS[(m.group("verb") or m.group("v2")).lower()]
+        words = _done_words(m.group("obj") or m.group("obj2"))
+        done = hs.load(settings, _DONE_FILE, {})
+        key = next((k for k, v in reversed(list(done.items())) if v.get("verb") == verb and words and all(w in _done_words(v["obj"]) for w in words)), None)
+        if key is None:
+            return None if m.group("v2") else "I didn't have a note of that anyway."
+        entry = done[key]
+        times = entry.get("times", [entry["at"]])[:-1]
+        if times:
+            entry.update(at=times[-1], times=times)
+            back = f" You last {_done_past(verb)} {entry['obj']} {_done_when(dt.datetime.strptime(times[-1], '%Y-%m-%d %H:%M'), now)}."
+        else:
+            del done[key]
+            back = ""
+        hs.save(settings, _DONE_FILE, done)
+        return f"Okay, I've taken that off.{back}"
+    if m := _DONE_COUNT.match(said):
+        verb, words = _DONE_VERBS[m.group("verb").lower()], _done_words(m.group("obj"))
+        span = m.group("span").lower()
+        since = (now.date() if span == "today" else now.date() - dt.timedelta(days=now.weekday()) if span == "this week"
+                 else now.date().replace(day=1) if span == "this month" else now.date() - dt.timedelta(days=6))
+        hits = [v for v in hs.load(settings, _DONE_FILE, {}).values() if v.get("verb") == verb and words and all(w in _done_words(v["obj"]) for w in words)]
+        times = sorted({t for v in hits for t in v.get("times", [v["at"]]) if t[:10] >= since.isoformat()})
+        what = f"{_done_past(verb)} {hits[0]['obj'] if hits else _spot_back(m.group('obj'))}"
+        if not times:
+            return f"I haven't got a note of that {span}."
+        n = len(times)
+        return f"{'Once' if n == 1 else 'Twice' if n == 2 else f'{n} times'} {span}. You last {what} {_done_when(dt.datetime.strptime(times[-1], '%Y-%m-%d %H:%M'), now)}."
+    m = _DONE_ASK.match(said)
+    if not m:
+        return None
+    n = next(i for i in "123" if m.group("v" + i))
+    verb, obj = _DONE_VERBS[m.group("v" + n).lower()], m.group("o" + n)
+    words = _done_words(obj)
+    done = hs.load(settings, _DONE_FILE, {})
+    hits = [v for v in done.values() if v.get("verb") == verb and words and all(w in _done_words(v["obj"]) for w in words)]
+    said_back = f"{_done_past(verb)} {_spot_back(obj)}"
+    if not hits:
+        return (f"I haven't got a note of that. Next time, say \"I've just {said_back.replace('your', 'my')}\" and I'll remember when."
+                if not m.group("today") else f"I haven't got a note of you doing that. Say \"I've just {said_back.replace('your', 'my')}\" when you do.")
+    last = max(hits, key=lambda v: v["at"])
+    at = dt.datetime.strptime(last["at"], "%Y-%m-%d %H:%M")
+    if m.group("today"):
+        word = m.group("today").lower()
+        since = (now.date() - dt.timedelta(days=now.weekday())) if word == "this week" else now.date()
+        if at.date() >= since:
+            return f"Yes, you {_done_past(verb)} {last['obj']} {_done_when(at, now)}."
+        return f"Not {'this week' if word == 'this week' else 'today'}. You last {_done_past(verb)} {last['obj']} {_done_when(at, now)}."
+    return f"You last {_done_past(verb)} {last['obj']} {_done_when(at, now)}."
+
+
 def _where_things_answer(said: str, settings: Settings) -> str | None:
     """'I parked on level 3, bay 42', 'where did I park?', 'I've got the car', 'I put my passport in the top drawer',
     'where's my passport?', 'what have I put away?', 'I've found my keys': answered on the spot. Parking is the same note
@@ -3310,7 +3880,18 @@ def _where_things_answer(said: str, settings: Settings) -> str | None:
     if _PARK_ASK.match(said):
         return str(household_meters.park_where(settings))
     if _PARK_DONE.match(said):
+        reminders.save(settings, [r for r in reminders.load(settings) if not r["text"].startswith(_PARK_NOTE)])
         return str(household_meters.park_clear(settings))
+    if m := _PARK_PAID.match(said):
+        return _parking_paid(m, settings)
+    if _PARK_LEFT.match(said):
+        until = hs.load(settings, household_meters.PARKING, {}).get("until")
+        left = until and (dt.datetime.fromisoformat(until) - dt.datetime.now()).total_seconds()
+        if not left:
+            return "You haven't told me when your parking runs out. Say something like \"my parking runs out at 3 pm\"."
+        if left <= 0:
+            return f"Your parking ran out at {dt.datetime.fromisoformat(until):%H:%M}."
+        return f"{timers.spoken(round(left / 60) * 60)} left on your parking. It runs out at {dt.datetime.fromisoformat(until):%H:%M}."
     things = hs.load(settings, _THINGS_FILE, {})
     if m := _PUT_LIST.match(said):
         if not things:
@@ -3357,6 +3938,11 @@ _TODO_COUNT = re.compile(_NAME + r"how many (?:things|jobs|items|tasks) (?:are )
                          + r"|how many (?:jobs|tasks|to[- ]?dos) (?:have I got|do I have)(?: left)?" + _END, re.I)
 _TODO_NEXT = re.compile(_NAME + r"(?:what(?:'s| is) (?:next|first|the next job|the first job|top) on " + _TODO
                         + r"|what should I do (?:next|first)|what(?:'s| is) (?:my )?next job)" + _END, re.I)
+_TODO_UNDO = re.compile(_NAME + r"(?:undo that|undo|I didn'?t (?:mean that|do that|finish (?:that|it))|put (?:it|that|them) back(?: on " + _TODO + r")?)" + _END, re.I)
+_TODO_UNTICK = re.compile(_NAME + r"(?:(?:untick|un-tick|uncheck) (?P<a>.+?)(?: on " + _TODO + r")?|I (?:haven'?t|have not|didn'?t) (?:done|do|finished|finish) (?P<b>.+?)(?: yet)?"
+                          r"|put (?P<c>.+?) back on " + _TODO + r")" + _END, re.I)
+_TODO_TOP = re.compile(_NAME + r"(?:(?:move|put|bump|stick) (?P<job>.+?) (?:to|at) the top of " + _TODO + r"|make (?P<job2>.+?) (?:the )?(?:top|first|next) (?:job|priority|thing)(?: on " + _TODO + r")?)" + _END, re.I)
+_TICKED_TODO: dict = {"jobs": [], "at": 0.0}  # so "undo that" can untick what was just ticked off
 _TODO_HAVE = re.compile(_NAME + r"(?:is (?P<job>.+?) on " + _TODO + r"|have I (?:put|added) (?P<job2>.+?) (?:on|to) " + _TODO + r")" + _END, re.I)
 
 
@@ -3377,18 +3963,24 @@ def _todo_answer(said: str, settings: Settings) -> str | None:
     import todo
     if re.search(r"shopping list", said, re.I):
         return None
-    if m := _TODO_ADD.match(said):
-        jobs = _todo_jobs(m.group("jobs"))
+    more = _more_for("todo", said, 6, _NOT_A_JOB, lambda t: _todo_jobs(t))
+    if more or (m := _TODO_ADD.match(said)):
+        jobs = more or _todo_jobs(m.group("jobs"))
+        _LAST_SHOP_ADD.update(at=time.monotonic(), list="todo")
         before = {j.lower() for j in todo.open_items(settings)}
         try:
             todo.add(settings, jobs)
         except ValueError as exc:
             return str(exc)
         new = [j for j in jobs if j.lower() not in before]
+        _LAST_SHOP_ADD["added"] = new
         n = len(todo.open_items(settings))
         if not new:
             return f"{_said_list(jobs)[0].upper() + _said_list(jobs)[1:]} {'is' if len(jobs) == 1 else 'are'} already on your to-do list."
         return f"Added {_said_list(new)} to your to-do list. That's {n} job{'s' if n != 1 else ''}."
+    if added := _scratch_for("todo", said):
+        gone = todo.drop(settings, added)
+        return f"Okay, I've taken {_said_list(gone or added)} off your to-do list."
     if m := _TODO_DONE.match(said):
         job = next(g for g in m.groups() if g)
         open_now = todo.open_items(settings)
@@ -3398,8 +3990,32 @@ def _todo_answer(said: str, settings: Settings) -> str | None:
         todo.done(settings, [word])
         left = todo.open_items(settings)
         ticked = [j for j in open_now if j not in left] or [job]
+        _TICKED_TODO.update(jobs=[j for j in open_now if j not in left], at=time.monotonic())
+        _CANCELLED_REMINDERS.update(items=[], at=float("-inf"))  # "undo that" now means this
         tail = "That's everything done!" if not left else f"{len(left)} job{'s' if len(left) != 1 else ''} left."
         return f"Ticked off {_said_list(ticked)}. {tail}"
+    if _TODO_UNDO.match(said) and _TICKED_TODO["jobs"] and time.monotonic() - _TICKED_TODO["at"] < 600 \
+            and _TICKED_TODO["at"] > max(_CLEARED_SHOPPING["at"], _CANCELLED_REMINDERS["at"]):
+        back = todo.undone(settings, _TICKED_TODO["jobs"])
+        _TICKED_TODO.update(jobs=[], at=0.0)
+        if back:
+            return f"Put {_said_list(back)} back on your to-do list."
+    if m := _TODO_UNTICK.match(said):
+        job = next(g for g in m.groups() if g).strip()
+        word = re.sub(r"^(?:the|my) ", "", job.lower())
+        back = todo.undone(settings, [word])
+        if back:
+            return f"Put {_said_list(back)} back on your to-do list."
+        if still := next((j for j in todo.open_items(settings) if word in j.lower()), None):
+            return f"{still[0].upper() + still[1:]} is still on your to-do list."
+        if not m.group("b"):
+            return f"I can't find {job} on your to-do list."
+    if m := _TODO_TOP.match(said):
+        job = (m.group("job") or m.group("job2")).strip()
+        moved = todo.to_top(settings, re.sub(r"^(?:the|my) ", "", job.lower()))
+        if moved:
+            return f"{moved[0].upper() + moved[1:]} is now first on your to-do list."
+        return f"I can't find {job} on your to-do list."
     if m := _TODO_HAVE.match(said):
         job = (m.group("job") or m.group("job2")).strip()
         found = [j for j in todo.open_items(settings) if job.lower() in j.lower() or j.lower() in job.lower()]
@@ -3438,7 +4054,7 @@ _HELP_EXAMPLES = {
     "timer": 'Say "set a timer for 10 minutes", or give it a name like "set a pasta timer for 10 minutes". Then "how long left on the pasta timer?", "add 5 minutes to the pasta timer" or "cancel the timer".',
     "alarm": 'Say "set an alarm for 7 am", "wake me up at half past 6 tomorrow" or "set an alarm for 6 every weekday". Then "when is my alarm?" or "cancel my alarm".',
     "reminder": 'Say "remind me in 20 minutes to check the oven", "remind me at 7 pm to call Mum" or "remind me on Friday at 9 am to pay rent". Then "what reminders do I have?" or "cancel the reminder about the bins".',
-    "stopwatch": 'Say "start a stopwatch", then "lap", "how long has the stopwatch been running?" and "stop the stopwatch".',
+    "stopwatch": 'Say "start a stopwatch", then "lap", "how long has the stopwatch been running?", "pause the stopwatch", "resume the stopwatch", "what were my lap times?" and "stop the stopwatch".',
     "countdown": 'Say "count down to my holiday on the 20th of December", then "how many days until my holiday?", "how many sleeps until my holiday?" or "what countdowns have I got?".',
     "shopping": 'Say "add milk and eggs to the shopping list", "take eggs off the shopping list", "is milk on the shopping list?" or "what\'s on the shopping list?".',
     "todo": 'Say "add call the bank to my to-do list", "what\'s on my to-do list?", "what should I do next?" or "tick off call the bank".',
@@ -3515,6 +4131,7 @@ def instant_answer(text: str, settings: Settings, now: time.struct_time | None =
             or (found := _countdown_answer(said, settings, dt.date(now.tm_year, now.tm_mon, now.tm_mday))) is not None \
             or (found := _where_things_answer(said, settings)) is not None \
             or (found := _todo_answer(said, settings)) is not None \
+            or (found := _done_last_answer(said, settings)) is not None \
             or (found := _snooze_answer(said, settings)) is not None \
             or (found := _alarm_more(said, settings)) is not None \
             or (found := _alarm_answer(said, settings)) is not None:
