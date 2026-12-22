@@ -257,6 +257,27 @@ SECRET = re.compile(r"\b(?:password|passcode|pin|one[- ]time code|otp)\b\s*[:=]|
                     re.I)
 
 
+SPAM_WORDS = ["act now", "limited time", "100%", "guaranteed", "risk-free", "no obligation", "click here",
+              "winner", "urgent", "cash", "earn money", "special promotion"]
+
+
+def _syllables(word: str) -> int:
+    word = word.lower().strip("'")
+    groups = re.findall(r"[aeiouy]+", word)
+    n = len(groups) - (1 if word.endswith("e") and not word.endswith(("le", "ee")) and len(groups) > 1 else 0)
+    return max(1, n)
+
+
+def reading_ease(text: str) -> float | None:
+    """Flesch reading ease (0 hard, 100 easy), the formula textstat uses. Not textstat itself: it installs a
+    top-level "tests" package that hides Alfred's own tests."""
+    words = re.findall(r"[A-Za-z']+", text)
+    count = len(sentences(text)) or 1
+    if not words:
+        return None
+    return 206.835 - 1.015 * (len(words) / count) - 84.6 * (sum(_syllables(w) for w in words) / len(words))
+
+
 def sentences(text: str) -> list[str]:
     return [s.strip() for s in re.split(r"(?<=[.!?])\s+|\n+", text) if s.strip()]
 
@@ -290,6 +311,15 @@ def check(args: dict) -> screen.Shown:
         notes.append(f"It's {len(text)} characters; aim for under {limit} for {channel}.")
     if re.search(r"\bthato\b", low) and (args.get("business") or "kinetic" in low):
         notes.append(f"Business messages are signed \"{BUSINESS_SIGN_OFF}\", not Thato.")
+    ease = reading_ease(text)
+    if ease is not None and ease < 50 and count_words >= 20:
+        notes.append(f"Hard to read (reading ease {ease:.0f}/100); use shorter words and sentences.")
+    business = bool(args.get("business")) or "kinetic" in low
+    if business and re.search(r"\bfree\b", low):
+        notes.append('Kinetic messages never say "free"; say "see it before you pay anything" instead.')
+    spam = [w for w in SPAM_WORDS if re.search(rf"\b{re.escape(w)}\b", low)]
+    if spam:
+        notes.append("Words that push emails into spam: " + ", ".join(f'"{w}"' for w in spam[:4]) + ".")
     if SECRET.search(text):
         notes.append("It looks like it contains a password, code or card number. Take that out before sending.")
     seconds = max(1, round(count_words / 230 * 60))

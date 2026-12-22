@@ -36,7 +36,7 @@ from config import Settings
 
 NAMES = {"free_web_search", "free_web_fetch", "office_file", "claude_tools"}
 # Always given to the free AI, even though they are deferred for Claude (who has his own web_search / web_fetch).
-FREE_ROUTE_TOOLS = ("free_web_search", "free_web_fetch")
+FREE_ROUTE_TOOLS = ("free_web_search", "free_web_fetch", "deep_research")
 KIND = "showme"
 screen.EXTRA_KINDS.add(KIND)
 
@@ -177,9 +177,16 @@ async def web_fetch(http: httpx.AsyncClient, args: dict) -> str:
         text, total = await asyncio.to_thread(pdf_text, r.content, args.get("pages") or "")
         head = f"PDF from {r.url} ({total} page{'s' if total != 1 else ''})"
     else:
-        page = await webread_extract.fetch_page(http, url)
-        text = webread_extract.plain(page["blocks"])
-        head = f"{page['title']} ({page['url']})"
+        import research  # trafilatura's cleaner main text and the page's date, when it's installed
+        got = await asyncio.to_thread(research.extract, r.text, str(r.url)) if "html" in kind or not kind else None
+        if got:
+            text = got["text"]
+            dated = f", dated {got['date']}" if got.get("date") else ""
+            head = f"{got.get('title') or r.url} ({r.url}{dated})"
+        else:
+            page = await webread_extract.fetch_page(http, url)
+            text = webread_extract.plain(page["blocks"])
+            head = f"{page['title']} ({page['url']})"
     cut = len(text) > limit
     return f"{head}:\n\n{text[:limit]}" + ("\n\n[Cut short. Ask for less, or a page range for a PDF.]" if cut else "")
 
