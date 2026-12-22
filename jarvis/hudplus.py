@@ -19,11 +19,13 @@ screen.EXTRA_KINDS.add("hud")
 
 THEMES = ("hud-stars", "hud-gold", "hud", "hud-purple", "hud-red", "hud-green")
 COLOURS = ("yellow", "pink", "blue", "green", "white")
+PANELS = {"system": "System panel", "clock": "Clock", "radar": "Radar", "audio": "Audio panel",
+          "weather": "Weather panel", "alerts": "Notifications list"}
 MAX_NOTES = 50
 MAX_NOTE = 500
 
 ACTIONS = ("tidy_windows", "close_windows", "minimise_windows", "focus_mode", "screensaver", "theme", "zoom",
-           "clean_screen", "shortcuts", "palette", "help", "note_add", "note_list", "note_remove", "note_clear")
+           "clean_screen", "panel", "transcript", "live_words", "shortcuts", "palette", "help", "note_add", "note_list", "note_remove", "note_clear")
 
 HELP = [
     ("Add call the bank to my to-do list", "Add call the bank to my to-do list."),
@@ -57,7 +59,10 @@ def tool_definitions() -> list[dict]:
                        "focus_mode dims everything but the chat and pop-ups; screensaver (ambient clock, 'on' "
                        "starts it now, 'off' stops it coming on, minutes sets the idle time); theme switches the "
                        "colours live (stars, gold...); zoom makes the HUD bigger or smaller; clean_screen hides or "
-                       "shows the side panels; shortcuts shows the keyboard shortcuts; palette opens the command "
+                       "shows the side panels all together; panel hides or shows ONE panel (system, clock, radar, audio, "
+                       "weather or alerts), or panel 'all' with show true to bring every one back; transcript hides or "
+                       "shows the written conversation in the chat, keeping the typing box; live_words hides or shows "
+                       "the user's words appearing in the middle of the screen while they speak; shortcuts shows the keyboard shortcuts; palette opens the command "
                        "palette; help shows 'what can you do' examples; note_add, note_list, note_remove and "
                        "note_clear handle sticky notes on the HUD. note_remove and note_clear delete notes: set "
                        "confirmed true only after the user has confirmed.",
@@ -67,6 +72,9 @@ def tool_definitions() -> list[dict]:
                 "action": {"type": "string", "enum": list(ACTIONS)},
                 "on": {"type": "boolean", "description": "focus_mode, screensaver, clean_screen: on or off. "
                                                          "Leave out to toggle."},
+                "panel": {"type": "string", "enum": [*PANELS, "all"], "description": "panel: which one."},
+                "show": {"type": "boolean", "description": "panel, transcript, live_words: true shows it, false "
+                                                           "hides it. Leave out to toggle."},
                 "minutes": {"type": "integer", "description": "screensaver: idle minutes before it starts, 1-120."},
                 "theme": {"type": "string", "enum": [*THEMES, "toggle"],
                           "description": "theme: hud-stars is black and white, hud-gold amber, hud the original blue; "
@@ -110,6 +118,11 @@ def save_notes(settings: Settings, notes: list[dict]) -> None:
 
 def _toggle_word(on, name: str) -> str:
     return f"{name} {'on' if on else 'off'}." if on is not None else f"Toggled {name.lower()}."
+
+
+def show_or_hide(action: str, what: str, show: bool | None, **data) -> screen.Shown:
+    said = f"{what} back on the screen." if show else f"{what} hidden." if show is False else f"Toggled the {what.lower()}."
+    return _hud(said, action, show=show, **data)
 
 
 def note_add(settings: Settings, text: str, colour: str) -> screen.Shown:
@@ -174,6 +187,19 @@ def run_tool(name: str, args: dict, settings: Settings, http=None):
     if action == "clean_screen":
         return _hud("Side panels hidden." if on else "Side panels back." if on is False
                     else "Toggled the side panels.", "clean", on=on)
+    if action in ("panel", "transcript", "live_words"):
+        show = args.get("show")
+        show = bool(show) if show is not None else None
+        if action == "transcript":
+            return show_or_hide(action, "Chat transcript", show)
+        if action == "live_words":
+            return show_or_hide(action, "Live words", show)
+        panel = args.get("panel")
+        if panel == "all":
+            return show_or_hide(action, "Every panel", show is not False, panel="all")
+        if panel not in PANELS:
+            raise ValueError(f"Which panel? Pick {', '.join(PANELS)} or all.")
+        return show_or_hide(action, PANELS[panel], show, panel=panel)
     if action == "screensaver":
         minutes = args.get("minutes")
         if minutes is not None:

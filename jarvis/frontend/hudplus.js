@@ -388,6 +388,30 @@
         setTimeout(() => dispatchEvent(new Event('resize')), 350);  // folder stars find open sky again
     }
 
+    // Single panels, the chat transcript and the live words, each hidden on its own and remembered in this browser.
+    // The clock, radar and audio share one box, so the box itself goes once all three are hidden.
+    const HIDEABLE = { system: 'System panel', clock: 'Clock', radar: 'Radar', audio: 'Audio panel', weather: 'Weather panel',
+        alerts: 'Notifications', transcript: 'Chat transcript', words: 'Live words' };
+    const PANELS = ['system', 'clock', 'radar', 'audio', 'weather', 'alerts'];
+    let hidden = load('hidden', []);
+    hidden = Array.isArray(hidden) ? hidden.filter((k) => k in HIDEABLE) : [];
+    function applyHidden() {
+        Object.keys(HIDEABLE).forEach((k) => document.body.classList.toggle(`hudplus-no-${k}`, hidden.includes(k)));
+        document.body.classList.toggle('hudplus-no-right', ['clock', 'radar', 'audio'].every((k) => hidden.includes(k)));
+        dispatchEvent(new Event('resize'));  // canvases and folder stars measure again
+    }
+    function setShown(what, show) {
+        const keys = what === 'all' ? PANELS : what in HIDEABLE ? [what] : [];
+        if (!keys.length) return;
+        const visible = show === null || show === undefined ? hidden.includes(keys[0]) : !!show;
+        hidden = hidden.filter((k) => !keys.includes(k)).concat(visible ? [] : keys);
+        save('hidden', hidden);
+        // asking for a panel back also undoes a clean screen, or it would stay invisible
+        if (visible && PANELS.includes(keys[0]) && document.body.classList.contains('hudplus-clean')) setClean(false, true);
+        applyHidden();
+        toast(`${what === 'all' ? 'Every panel' : HIDEABLE[what]} ${visible ? 'back' : 'hidden'}`);
+    }
+
     let zoom = load('zoom', 1);
     function setZoom(way) {
         zoom = way === 'reset' ? 1 : Math.round(Math.min(1.6, Math.max(0.7, zoom + (way === 'bigger' ? 0.1 : -0.1))) * 10) / 10;
@@ -654,6 +678,9 @@
         else if (act === 'minimise_all') minimiseAll();
         else if (act === 'focus') setFocus(data.on);
         else if (act === 'clean') setClean(data.on);
+        else if (act === 'panel') setShown(data.panel, data.show);
+        else if (act === 'transcript') setShown('transcript', data.show);
+        else if (act === 'live_words') setShown('words', data.show);
         else if (act === 'screensaver') saverFromVoice(data);
         else if (act === 'theme') setTheme(data.theme || 'toggle');
         else if (act === 'zoom') setZoom(data.zoom);
@@ -682,6 +709,7 @@
         notes.forEach(drawNote);
         if (zoom !== 1) applyZoom();
         if (load('clean', false)) setClean(true, true);
+        if (hidden.length) applyHidden();
         baseTheme = config.theme || '';
         const saved = load('theme', null);
         if (saved && saved.base === baseTheme && isHud()) setTheme(saved.theme);

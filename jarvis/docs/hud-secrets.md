@@ -23,6 +23,9 @@ any pop-up you ask for (a folder, now playing, a password check, an approval tic
 - **Change the colours**: "Switch to the gold theme." / "Swap the theme." / "Go back to the stars theme." The HUD changes colour straight away and remembers it. Choices: stars (black and white), gold, blue, purple, red, green.
 - **Bigger or smaller**: "Make the HUD bigger." / "Make the HUD smaller." / "Reset the HUD size." The side panels and chat grow or shrink. Keys: **Ctrl + =**, **Ctrl + -**, **Ctrl + 0**.
 - **Clean screen**: "Hide the side panels." / "Show the side panels." (Key **H** now shows or hides everything but the head; see above.)
+- **One panel at a time**: "Hide the system panel but keep the clock." / "Bring the weather panel back." / "Show every panel." Works for the system panel, clock, radar, audio, weather and notifications. The choice is remembered in this browser.
+- **Chat transcript**: "Stop typing out everything I say." / "Show the chat transcript again." Hides the written conversation; the typing box stays.
+- **Live words**: "Stop showing my words in the middle of the screen." / "Show my words again." Alfred still hears you; your words just aren't written up as you speak.
 - **Keyboard shortcuts**: "Show the HUD keyboard shortcuts." A list of every shortcut pops up. Key: **?**.
 - **Command palette**: "Open the command palette." A search box with about 40 example requests. Key: **Ctrl + K**, or double-click the wolf.
 - **What can you do?**: "Show me what you can do." A pop-up list of 20 things to try; click one to ask it.

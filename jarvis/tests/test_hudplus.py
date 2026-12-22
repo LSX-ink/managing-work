@@ -1,5 +1,6 @@
 import asyncio
 import json
+from pathlib import Path
 
 import httpx
 import pytest
@@ -60,6 +61,35 @@ def test_focus_and_clean_screen():
     assert data(toggled) == {"action": "focus", "on": None} and "Toggled" in toggled
     assert data(call({"action": "clean_screen", "on": False})) == {"action": "clean", "on": False}
     assert call({"action": "clean_screen", "on": True}) == "Side panels hidden."
+
+
+def test_one_panel_at_a_time():
+    hide = call({"action": "panel", "panel": "system", "show": False})
+    assert hide == "System panel hidden." and data(hide) == {"action": "panel", "show": False, "panel": "system"}
+    assert call({"action": "panel", "panel": "clock", "show": True}) == "Clock back on the screen."
+    assert data(call({"action": "panel", "panel": "radar"}))["show"] is None
+    assert data(call({"action": "panel", "panel": "all"})) == {"action": "panel", "show": True, "panel": "all"}
+    for bad in ({}, {"panel": "kitchen"}):
+        with pytest.raises(ValueError):
+            call({"action": "panel", **bad})
+
+
+def test_transcript_and_live_words():
+    assert data(call({"action": "transcript", "show": False})) == {"action": "transcript", "show": False}
+    assert call({"action": "transcript", "show": True}) == "Chat transcript back on the screen."
+    assert data(call({"action": "live_words", "show": False})) == {"action": "live_words", "show": False}
+    assert "Toggled" in call({"action": "live_words"})
+
+
+def test_every_panel_alfred_can_hide_has_a_rule_on_the_page():
+    front = Path(hudplus.__file__).parent / "frontend"
+    css = (front / "hudplus.css").read_text(encoding="utf-8")
+    js = (front / "hudplus.js").read_text(encoding="utf-8")
+    for panel in hudplus.PANELS:
+        assert f"{panel}: '" in js
+        assert f"hudplus-no-{panel} " in css
+    assert "hudplus-no-transcript " in css
+    assert "hudplus-no-words" in (front / "main.js").read_text(encoding="utf-8")
 
 
 def test_screensaver():

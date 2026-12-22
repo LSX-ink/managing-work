@@ -85,6 +85,16 @@ body.hud.hudplus-focus::before, body.hud.hudplus-focus::after { animation: none;
 body.hudplus-clean :is(.hud-left, .hud-right, .hud-bottom, #folder-stars) { opacity: 0; visibility: hidden; pointer-events: none; }
 :is(.hud-bar, .hud-left, .hud-right, .hud-bottom, #chat, #status, #alerts) { zoom: var(--hudplus-zoom, 1); }
 
+/* one panel at a time, the chat transcript (hudplus.js, setShown); live words are left out in main.js */
+body.hudplus-no-system .hud-left,
+body.hudplus-no-right .hud-right,
+body.hudplus-no-weather .hud-bottom,
+body.hudplus-no-alerts #alerts,
+body.hudplus-no-clock :is(#hud-clock, #hud-date),
+body.hudplus-no-radar :is(#hud-radar, h2:has(+ #hud-radar)),
+body.hudplus-no-audio :is(#hud-wave, h2:has(+ #hud-wave)),
+body.hudplus-no-transcript :is(#transcript, #chat-preview) { display: none !important; }
+
 /* ---- screensaver ------------------------------------------------------------------------------ */
 .hudplus-saver { position: fixed; inset: 0; z-index: 100; background: var(--hud-bg, #000); cursor: none; }
 .hudplus-saver canvas { position: absolute; inset: 0; width: 100%; height: 100%; }

@@ -192,6 +192,9 @@ function onlyName(text) {
     return calledByName(text) && rest === '';
 }
 
+// "Stop showing my words" (hudplus.js): what you say isn't written in the middle of the screen.
+const showWords = () => !document.body.classList.contains('hudplus-no-words');
+
 function setState(state, text = '') {
     orb.className = state;
     statusEl.textContent = text;
@@ -760,7 +763,7 @@ function heard(text) {
     }
     if (wakeOnly && !calledByName(text) && Date.now() - lastSpokeAt > FOLLOW_UP_MS) {
         // Not for Jarvis. Show what was heard so the mic clearly works.
-        statusEl.textContent = t('heardNoName').replace('{text}', text.length > 40 ? `${text.slice(0, 40)}…` : text);
+        statusEl.textContent = !showWords() ? t('waitName') : t('heardNoName').replace('{text}', text.length > 40 ? `${text.slice(0, 40)}…` : text);
         return;
     }
     addLine('user', text);
@@ -781,7 +784,7 @@ if (Recognition) {
         heardSomething = true;
         netFails = 0;
         const live = `${heardText} ${interim}`.trim();
-        if (live) statusEl.textContent = `“${live.length > 70 ? `…${live.slice(-70)}` : live}”`;
+        if (live && showWords()) statusEl.textContent = `“${live.length > 70 ? `…${live.slice(-70)}` : live}”`;
         clearTimeout(endTimer);
         // Still mid-word: give a little longer before deciding you've finished.
         if (LONG_LISTEN) endTimer = setTimeout(() => { try { recognition.stop(); } catch (e) { /* ended */ } }, interim ? END_SILENCE_MS * 1.6 : END_SILENCE_MS);
