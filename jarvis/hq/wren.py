@@ -10,7 +10,8 @@ module is its memory, its rules and its link to HQ). Her three assistants:
 - Jay, inbox and tracking: reads replies, ignores auto-replies (under 1 minute after our DM), sorts yes / no / unclear,
   tells the owner with a ready answer, watches for Instagram warnings, and compares reply rates with the old long DMs.
 
-Safety (owner and coordinator, 7 Dec 2026): 09:00-19:00 UK only, 3-10 minute random gaps, never bursts; daily caps of
+Safety (owner and coordinator, 7 Dec 2026): 09:00-19:00 UK only (unless the owner explicitly says to go now:
+"after_hours", that UK day only; owner, 22 Dec 2026), 3-10 minute random gaps, never bursts; daily caps of
 20 follows, 40 likes, 15 comments and 20 DMs; any "action blocked", "try again later", unusual-activity or
 verification screen stops everything (wren.stopped) until the owner clears it; never a password; people who said no
 or opted out are never contacted again; follow-ups only at weekends (owner, 16 Nov 2026: Monday to Friday replies
@@ -25,6 +26,7 @@ The tracker is ig_tracker.json in the owner's "Instagram DMs" folder. The schedu
     python -m hq.wren reply <ig> <yes|no|unclear|auto> <their words>
     python -m hq.wren stop <what Instagram showed>
     python -m hq.wren start_now                  today only: start before 9:00 (owner, 7 Dec 2026)
+    python -m hq.wren after_hours [off]          today only: may act outside 09:00-19:00, only when the owner says so
     python -m hq.wren clear                      the owner checked Instagram: start again after a stop
     python -m hq.wren status                     one-line summary (also HQ's status line)
     python -m hq.wren check <dm|comment|story_reply> <ig> <text>   Finch's outbound check before sending
@@ -74,14 +76,15 @@ NUDGE_STYLES = {"A": "praise one specific detail of the work in their newest pos
                      "then \"Dropped you a DM, have a look when you can\" (or similar)"}
 EMOJI = re.compile("[\U0001F300-\U0001FAFF\u2600-\u27BF\U0001F000-\U0001F2FF]")
 DM_MAX, COMMENT_MAX_WORDS = 250, 15
+NO_FREE = re.compile(r"\bfree\b", re.I)  # owner, 8 Dec 2026: never say "free" (22 Dec: blocked on every DM and comment)
 BANNED = ("just checking in", "just following up", "claude", "alfred", " ai ", "artificial intelligence", "guarantee",
           "limited time", "act now", "click here", "dm me", "100%", "cheapest", "klarna")
 LINK = re.compile(r"https?://|www\.|\.(co\.uk|com|net|org|io|uk)\b|bit\.ly|linktr", re.I)
 PRICE = re.compile(r"[£$€]\s?\d|\b\d+\s?(pounds|quid|dollars|per month|a month|/month|pm)\b", re.I)
 # The offer, in one place (LAUNCH 141): ready answers and Finch use only these facts.
 FACTS = {"care_plans": "from £20 a month (£20, £25 or £30, picked at checkout)", "changes": "any change live within 2 hours, "
-         "with a preview first", "contract": "no contract, cancel any time", "preview": "a free preview of a new home page "
-         "first, before deciding anything", "sign_off": "Kinetic Web Designs"}
+         "with a preview first", "contract": "no contract, cancel any time", "preview": "a mocked-up new home page "
+         "to see first, before you pay anything", "sign_off": "Kinetic Web Designs"}
 # Trade angles for Finch (LAUNCH 112): what matters to each trade's customers.
 ANGLES = {"plumber": "emergency call-outs from a phone", "electrician": "trust and certifications at a glance",
           "roofing contractor": "before-and-after photos and quick quotes", "locksmith": "tap-to-call in an emergency",
@@ -135,7 +138,30 @@ def blocked_contact(a: dict, brain=None) -> str:
             return "declined"
         if brain.get(f"dnc.{str(a.get('name') or '').lower()}"):
             return "on the do-not-contact list"
+        if brain.get("settings.uk_only") and str(a.get("country") or "").upper() not in ("GB", "UK"):
+            return "outside the UK (UK only for now)"  # owner, 22 Dec 2026: "Even the instagrams"
     return ""
+
+
+_UK_NAMES: dict = {}
+
+
+def uk_name(name: str) -> bool:
+    """Is this business (by name) a UK lead? For the check-your-DM comments, which only carry a name."""
+    import time as _t
+    if _t.time() - _UK_NAMES.get("_at", 0) > 600:
+        from config import Settings
+        import kinetic_store as st
+        from hq import outbox
+        s = Settings()
+        names = {}
+        for r in list(st.rows_of(s, st.PROSPECTS)) + list(st.rows_of(s, st.OUTREACH)):
+            n = str(r.get("name") or "").lower()
+            if n:
+                names[n] = names.get(n, False) or outbox.uk_lead(r)
+        _UK_NAMES.clear()
+        _UK_NAMES.update(names, _at=_t.time())
+    return bool(_UK_NAMES.get(str(name or "").lower()))
 
 
 def caps(brain=None, now: datetime | None = None) -> dict:
@@ -146,6 +172,32 @@ def caps(brain=None, now: datetime | None = None) -> dict:
     out["nudge"] = nudge_cap(brain, now)
     if brain is not None and (brain.get("wren.half_until") or "") >= day:
         return {k: v // 2 for k, v in out.items()}
+    return out
+
+
+GENERIC_PRAISE = {"great", "work", "love", "this", "that", "amazing", "awesome", "nice", "post", "looks", "look",
+                  "beautiful", "stunning", "lovely", "good", "job", "well", "done", "so", "really", "very", "wow",
+                  "incredible", "fantastic", "brilliant", "gorgeous", "the", "a", "an", "is", "it", "its", "it's",
+                  "your", "you", "guys", "team", "keep", "up", "on", "of", "and", "what", "such", "just", "always",
+                  "all", "here", "this!", "content", "page", "account", "pic", "photo", "shot", "vibes", "perfect"}
+
+
+def nudge_quality(text: str) -> list[str]:
+    """Owner, 18 Dec 2026: the "check your DM" comment must be kind, honest and specific to that post, never
+    generic praise, and end naturally with the DM nudge. The part before the DM line has to name real details."""
+    marked = EMOJI.sub(lambda m: m.group(0) + "\n", text.strip())  # "...so seamless 🤎 Sent you a quick DM"
+    marked = re.sub(r",?\s+(?=(sent|dropped|popped|slid|check|have a look)\b[^.!?]*\b(dms?|message)\b)", "\n", marked,
+                    flags=re.I)  # "..., dropped you a DM"
+    parts = [p for p in re.split(r"(?<=[.!?])\s+|\s+[-–—]\s+|\n", marked) if p.strip()]
+    dm_at = [i for i, p in enumerate(parts) if re.search(r"\bdms?\b|message", p, re.I)]
+    out = []
+    if not dm_at or dm_at[-1] != len(parts) - 1:
+        out.append("the DM nudge should come at the end")
+    body = " ".join(p for i, p in enumerate(parts) if i not in dm_at)
+    words = [w.strip(".,!?:;'\"()").lower() for w in body.split()]
+    real = [w for w in words if w and w not in GENERIC_PRAISE and not EMOJI.search(w)]
+    if len(real) < 2:
+        out.append("generic praise: name something real in that post (the job, the place, the person, the detail)")
     return out
 
 
@@ -165,6 +217,8 @@ def problems(kind: str, text: str, data: dict | None = None, a: dict | None = No
     out, low = [], f" {text.lower()} "
     if not text.strip():
         return ["empty"]
+    if NO_FREE.search(text):
+        out.append('says "free"')
     if LINK.search(text):
         out.append("has a link")
     if kind != "full_offer" and PRICE.search(text):
@@ -179,6 +233,7 @@ def problems(kind: str, text: str, data: dict | None = None, a: dict | None = No
             out.append("more than 1 emoji")
         if "dm" not in low and "message" not in low:
             out.append("doesn't mention our DM")
+        out += nudge_quality(text)
         if any(w in low for w in ("website", "web design", "our services", "check us out", "free preview")):
             out.append("comment is a pitch")
         if text.count("#"):
@@ -217,6 +272,13 @@ def problems(kind: str, text: str, data: dict | None = None, a: dict | None = No
     return out
 
 
+def after_hours(brain=None, now: datetime | None = None) -> bool:
+    """Owner, 22 Dec 2026: Wren may work outside 09:00-19:00 only when the owner explicitly tells her to, and only
+    for that UK day. Gaps, caps, stops and the outbound checks still apply."""
+    now = now or uk_now()
+    return bool(brain is not None and brain.get(f"wren.after_hours.{now.date().isoformat()}"))
+
+
 def gate(data: dict, brain=None, now: datetime | None = None) -> dict:
     """May Wren act now, and how much is left today."""
     now = now or uk_now()
@@ -235,7 +297,7 @@ def gate(data: dict, brain=None, now: datetime | None = None) -> dict:
     elif brain is not None and brain.get("paused.wren", False):
         reason = "paused in HQ"
     elif not (HOURS[0] <= now.hour < HOURS[1]) and not (
-            brain is not None and brain.get(f"wren.start_now.{now.date().isoformat()}") and now.hour < HOURS[1]):
+            brain is not None and brain.get(f"wren.start_now.{now.date().isoformat()}") and now.hour < HOURS[1])             and not after_hours(brain, now):
         # owner, 7 Dec 2026: "live straight away when finished": a one-day early start, set by "start_now"
         reason = f"outside {HOURS[0]:02d}:00-{HOURS[1]:02d}:00 UK"
     wait = 0
@@ -367,6 +429,11 @@ def nudge_blocked(n: dict, data: dict, brain=None) -> str:
             return "declined"
     if brain is not None and brain.get(f"dnc.{n['name'].lower()}"):
         return "on the do-not-contact list"
+    if brain is not None and brain.get("settings.uk_only"):
+        a = account(data, ig) if ig else None
+        uk = str(a.get("country") or "").upper() in ("GB", "UK") if a is not None else uk_name(n["name"])
+        if not uk:
+            return "outside the UK (UK only for now)"
     return ""
 
 
@@ -431,8 +498,8 @@ def ready_answer(a: dict, kind: str, weekday: bool) -> str:
         return a.get("full") or ""
     if kind == "no":
         return "No problem at all, thanks for letting us know. All the best with the business!\nKinetic Web Designs"
-    return ("Thanks for getting back to us! Happy to answer anything. Would it help if we made you a free preview "
-            "of a new home page first, so you can see it before deciding?\nKinetic Web Designs")
+    return ("Thanks for getting back to us! Happy to answer anything. Would it help if we mocked up a new home page "
+            "you can see before you pay anything?\nKinetic Web Designs")
 
 
 def ab_stats(data: dict, old_rows: list[dict] | None = None) -> dict:
@@ -502,7 +569,7 @@ def point_from_issue(issue: str) -> str | None:
     if m := re.search(r"© (\d{4})", issue or ""):
         return f"your website still says © {m.group(1)} at the bottom"
     if "horizon theme" in i:
-        return "your store uses Shopify's free Horizon theme, so it looks like lots of others"
+        return "your store uses a stock Shopify theme, so it looks like lots of others"
     if "structured data" in i:
         return "Google can't read your opening hours and address from your website"
     if "heavy page" in i:
@@ -515,13 +582,13 @@ def point_from_issue(issue: str) -> str | None:
 def finch_texts(name: str, point: str) -> tuple[str, str, str]:
     """Finch's short DM, story reply and the full offer (sent only after a reply). Uses FACTS only."""
     short = (f"Hi {name}! Really like what you've been posting. Quick one: {point}.\n"
-             f"Would a free preview of a new home page be useful?\n{FACTS['sign_off']}")
-    story = f"Love this! {name}, quick one: {point}. Would a free preview of a new home page be useful?\n{FACTS['sign_off']}"
+             f"Would it help if we mocked up a new home page you can see before you pay anything?\n{FACTS['sign_off']}")  # owner, 22 Dec 2026: the new line, no "free"
+    story = f"Love this! {name}, quick one: {point}. Would it help if we mocked up a new home page you can see before you pay anything?\n{FACTS['sign_off']}"
     full = ("Thanks for getting back to us!\n\nWe're Kinetic Web Designs. We'd like to rebuild your website as part of our "
             "monthly care plan: one price covers your new website and looking after it. Any changes you want, we make "
             "within 2 hours, with a preview first.\n\nCare plans start from £20 a month, and you pick the one that suits "
-            "your website at checkout. No contract, cancel any time.\n\nWe'll make your free preview first, so you can "
-            "see it before deciding anything.\n\nThanks,\nKinetic Web Designs\n\nDon't want messages from us? Reply STOP.")
+            "your website at checkout. No contract, cancel any time.\n\nWe'll make your preview first, so you can "
+            "see it before you pay anything.\n\nThanks,\nKinetic Web Designs\n\nDon't want messages from us? Reply STOP.")
     return short, story, full
 
 
@@ -575,6 +642,8 @@ def plan(s, b, data: dict, uk: int = 15, world: int = 10) -> list[dict]:
     list. Marks ig.dm.<handle> so Blade's list never doubles up."""
     from hq import outbox
     have = {a["ig"].lower() for a in data["accounts"]}
+    if b.get("settings.uk_only"):  # owner, 22 Dec 2026: "Even the instagrams"
+        uk, world = uk + world, 0
     picked, per_country, per_kind = {"GB": [], "W": []}, {}, {}
     for p in outbox.sole_traders(s, outbox.limited_companies(b)):
         h = str(b.get(f"ig.handle.{p['id']}") or "").lstrip("@")
@@ -746,6 +815,12 @@ def main(argv: list[str]) -> int:
         b.set(f"wren.start_now.{uk_now().date().isoformat()}", True)
         b.log("wren", "Wren is live: today's warm-ups start now (owner: live straight away).", "win")
         print("live today from now")
+    elif cmd == "after_hours":  # owner, 22 Dec 2026: only when the owner explicitly says to go outside 09:00-19:00
+        on = not (rest and rest[0] == "off")
+        b.set(f"wren.after_hours.{uk_now().date().isoformat()}", on)
+        b.log("wren", "Owner told Wren to work outside 09:00-19:00 today." if on else "Wren back to 09:00-19:00 today.",
+              "info")
+        print("after hours on today" if on else "after hours off")
     elif cmd == "fail":  # an action didn't register: off for the rest of today, owner told (LAUNCH 11)
         action, ig, what = rest[0], rest[1], " ".join(rest[2:])
         kind = COUNTED.get(action, action)

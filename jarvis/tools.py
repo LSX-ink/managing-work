@@ -208,6 +208,7 @@ import freelance_work
 import habits
 import helpers
 import higgsfield_guide
+import hq_control
 import homediary
 import homehouse
 import homekitchen
@@ -462,6 +463,7 @@ ABILITIES += [play]  # owner, 24 Nov 2026: "play X" plays, not just searches
 ABILITIES += [standing]  # owner, 24 Nov 2026: what he's told to stop, sticks
 ABILITIES += [askclaude]  # owner, 24 Nov 2026: Alfred can ask Claude (read-only) when he is stuck
 ABILITIES += [bots, higgsfield_guide]  # every bot in one window, and the Higgsfield guide
+ABILITIES += [hq_control]  # owner, 22 Dec 2026: "add all capabilities to alfred": HQ's switches, checks and Wren's DM list
 ABILITIES += [claudetools]  # Claude's free tools: web search/fetch on every route, Word/Excel/PowerPoint/PDF
 
 

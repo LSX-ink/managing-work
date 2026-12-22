@@ -165,7 +165,33 @@ def diagnose(brain, limits: dict[str, int], http_ok=_http_ok, now: float | None 
         problems.append(f"HQ's scheduler last ticked {int((now - float(beat)) / 60)} min ago")
     for agent, started in stuck_runs(brain, limits, now):
         problems.append(f"{agent} run started {datetime.fromtimestamp(started):%H:%M} is still going")
+    crashed = wrangler_crashing(brain, now)
+    if crashed:
+        problems.append(crashed)
     return problems
+
+
+CRASH_MARK = "wrangler exit 3221226505"
+CRASH_WINDOW = 30 * 60
+
+
+def wrangler_crashing(brain, now: float | None = None) -> str:
+    """20 Dec 2026: Node crashing inside HQ (Windows 0xC0000409) after the PC restarted made Penny and Star fail every
+    run until a person restarted HQ (10 and 20 Dec). Two such failures in 30 minutes, none fine since: restart HQ."""
+    now = now or time.time()
+    with brain._db() as db:
+        rows = db.execute("SELECT ts, kind, text FROM events WHERE agent IN ('payments', 'reviews') AND ts > ? "
+                          "ORDER BY ts", (now - CRASH_WINDOW,)).fetchall()
+    crashes, last_ok = [], 0.0
+    for ts, kind, text in rows:
+        if kind == "error" and CRASH_MARK in (text or ""):
+            crashes.append(ts)
+        elif kind == "done":
+            last_ok = ts
+    recent = [t for t in crashes if t > last_ok]
+    if len(recent) >= 2:
+        return f"Penny/Star can't run wrangler inside HQ ({len(recent)} crashes since {datetime.fromtimestamp(recent[0]):%H:%M})"
+    return ""
 
 
 def _state_path(hq_dir: Path) -> Path:

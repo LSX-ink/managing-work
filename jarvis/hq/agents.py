@@ -340,7 +340,7 @@ TRADE_MIX = ("barbers", "beauty", "cafes", "trades", "restaurants", "garages", "
 # owner, 13 Nov 2026: "contact a lot more trades companies to which we haven't": every other hunt is a real trade,
 # a different one each time, so trades fill much more of the DM list and the emails
 TRADES = ("plumbers", "electricians", "roofers", "builders", "landscapers", "painters", "locksmiths", "hvac",
-          "carpenters", "tilers", "fencing", "pest control")
+          "carpenters", "tilers", "fencing", "pest control", "cleaners")  # 19 Dec 2026: no "garages", most were brand dealers
 
 
 def _trade(b: Brain) -> str:
@@ -422,6 +422,13 @@ async def _hunt(ctx: Ctx) -> str:
             break
         turn += 1
         city = UK_CITIES[(turn // 4) % len(UK_CITIES)] if turn % 4 == 0 else WORLD_CITIES[(turn - turn // 4 - 1) % len(WORLD_CITIES)]
+    if b.get("settings.uk_only"):  # owner, 22 Dec 2026: "Focus everything we are doing right now to UK"
+        city = UK_CITIES[turn % len(UK_CITIES)]
+        for _ in range(len(UK_CITIES)):
+            if int(b.get(f"scout.empty.{city.lower()}.{trade}") or 0) < 2:
+                break
+            turn += 1
+            city = UK_CITIES[turn % len(UK_CITIES)]
     b.set("scout.turn", turn + 1)
     b.set("scout.trade_turn", b.get("scout.trade_turn", 0) + 1)
     before = {r.get("id") for r in st.rows_of(s, st.PROSPECTS)}
@@ -1225,7 +1232,10 @@ async def _send_follow_up(ctx: Ctx) -> str:
     due = _due_by_email(s)
     if outbox.weekend(outbox.uk_now()):  # at the weekend the likeliest to reply go first
         due = outbox.likeliest_first(s, due)
+    uk = b.get("settings.uk_only")  # owner, 22 Dec 2026: UK leads only
     for row in due:  # an email follow-up that's due
+        if uk and not outbox.uk_lead(row):
+            continue
         if b.get(f"held.{row['email'].lower()}") == today:  # held back today: try again tomorrow
             continue
         if outbox.free_offer_lead(b, row["email"]):  # owner, 24 Nov 2026: free-offer leads hear about the free offer
@@ -1248,10 +1258,12 @@ async def _send_follow_up(ctx: Ctx) -> str:
             if not fresh:
                 b.set(f"held_mockup.{row['email'].lower()}", today)
         link = fresh or b.get(f"mockup.{row['name'].lower()}", "")
-        made = outbox.follow_up_email(s, row["name"], link, updated=bool(fresh))
+        v2 = outbox.new_emails(b) and bool(link)  # the short follow-ups need the concept link
+        made = (outbox.follow_up_email_v2(s, row, link, b) if v2 else
+                outbox.follow_up_email(s, row["name"], link, updated=bool(fresh)))
         if made:
             said = await _vet_and_send(ctx, None, row["name"], row["email"], *made, link, first=False, row=row,
-                                       updated=bool(fresh))
+                                       updated=bool(fresh), **({"v2": True} if v2 else {}))
             if said.startswith("sent"):
                 return said
             b.set(f"held.{row['email'].lower()}", today)
@@ -1462,9 +1474,10 @@ async def _send_first(ctx: Ctx) -> str:
                 b.set(f"skip.{p['id']}", "no email address, or that inbox was already emailed")
                 continue
             b.set(f"mockup.{p['name'].lower()}", ready)
-            subject, body = outbox.first_email(s, p, ready, b)
+            v2 = outbox.new_emails(b)  # owner, 15 Dec 2026: the short emails, once the owner says go
+            subject, body = (outbox.first_email_v2(s, p, ready, b, to) if v2 else outbox.first_email(s, p, ready, b))
             facts = {**p, "site_check": outbox.praise_and_gap(p, b)[1], "free_mockup_we_made": ready}
-            said = await _vet_and_send(ctx, facts, p["name"], to, subject, body, ready, first=True)
+            said = await _vet_and_send(ctx, facts, p["name"], to, subject, body, ready, first=True, **({"v2": True} if v2 else {}))
             if said.startswith("sent"):
                 note_first_sent(b, p)
                 return said
@@ -1499,10 +1512,11 @@ async def _send_first(ctx: Ctx) -> str:
             continue
         await asyncio.to_thread(outbox.deploy_site)
         b.set(f"mockup.{p['name'].lower()}", link)
-        subject, body = outbox.first_email(s, p, link, b)
+        v2 = outbox.new_emails(b)
+        subject, body = (outbox.first_email_v2(s, p, link, b, to) if v2 else outbox.first_email(s, p, link, b))
         # what our check of their site found goes to the editor as a fact (2 Nov: '© 2023' was held as made up)
         facts = {**p, "site_check": outbox.praise_and_gap(p, b)[1], "free_mockup_we_made": link}
-        said = await _vet_and_send(ctx, facts, p["name"], to, subject, body, link, first=True)
+        said = await _vet_and_send(ctx, facts, p["name"], to, subject, body, link, first=True, **({"v2": True} if v2 else {}))
         if said.startswith("sent"):
             note_first_sent(b, p)
             return said
@@ -1606,8 +1620,22 @@ def _due_by_email(s) -> list[dict]:
     return rows
 
 
+def _town_of(ctx: Ctx, p: dict | None, row: dict | None, name: str) -> str:
+    """19 Dec 2026: the lead's town, so the name check accepts "My Locksmith" for "My Locksmith Miami". Follow-ups
+    come with only their outreach row, so the prospect is looked up from it."""
+    if p and p.get("town"):
+        return p["town"]
+    try:
+        import kinetic_store as st
+        found = st.find_prospect(st.rows_of(ctx.settings, st.PROSPECTS), (row or {}).get("prospect") or name) or {}
+        return found.get("town") or ""
+    except Exception:
+        return ""
+
+
 async def _vet_and_send(ctx: Ctx, p: dict | None, name: str, to: str, subject: str, body: str, link: str,
-                        first: bool, row: dict | None = None, updated: bool = False, free: bool = False) -> str:
+                        first: bool, row: dict | None = None, updated: bool = False, free: bool = False,
+                        v2: bool = False) -> str:
     from hq import outbox
     b = ctx.brain
     # US and Canadian law (CAN-SPAM, CASL) need a postal address; Alfred's template only asks for it there
@@ -1632,8 +1660,10 @@ async def _vet_and_send(ctx: Ctx, p: dict | None, name: str, to: str, subject: s
     from hq import cloud_backup
     if cloud_backup.enabled(b) and await cloud_backup.in_reserve(ctx, to):  # only its claim may send it: never twice
         return f"held back {name} (already checked and waiting in the cloud reserve)"
-    problems = outbox.rule_check(subject, body, link, first, free, name=name)
-    for wrong in (outbox.name_problem(body, name), outbox.rating_problem(subject, body, p)):
+    problems = (outbox.rule_check_v2(subject, body, link, first, name=name) if v2 else
+                outbox.rule_check(subject, body, link, first, free, name=name))
+    for wrong in (outbox.name_problem(f"{subject}\n{body}", name, _town_of(ctx, p, row, name)),
+                  outbox.rating_problem(subject, body, p)):  # 19 Dec 2026: short follow-ups name them in the subject
         if wrong:
             problems.append(wrong)
     if problems:
@@ -1672,6 +1702,8 @@ async def _vet_and_send(ctx: Ctx, p: dict | None, name: str, to: str, subject: s
         return f"sent to the reserve: {name}"
     await asyncio.to_thread(outbox.send, ctx.settings, to, subject, body)
     await asyncio.to_thread(outbox.record_sent, ctx.settings, p, name, to, first)
+    if v2 and first:  # the A/B subject this lead got, to compare replies later
+        outbox.note_subject(b, to, subject)
     kind = "first email" if first else "follow-up"
     b.log("warden", f"checked and sent the {kind} to {name} ({to.split('@')[1]}): \"{subject}\"", "win",
           {"lead": name, "type": kind, "link": link})
@@ -1705,7 +1737,7 @@ def roster() -> list[Agent]:
         Agent("concierge", "Echo", "Concierge", "💬", "#b5179e", "Watches Instagram DMs and comments Alfred answers; flags what needs you.",
               every=2, run=concierge),
         Agent("analyst", "Ledger", "Analyst", "📊", "#4ade80", "Sign-ups, briefs, payments and the five weekly numbers.",
-              every=60, hours=(7, 23), run=analyst),
+              times=("07:45",), run=analyst),
         Agent("studio", "Reel", "Studio", "🎬", "#fb923c", "Today's posts, times and captions.",
               times=("08:40", "17:40"), run=studio),
         Agent("guardian", "Sentinel", "Guardian", "🛡️", "#94a3b8", "Keeps Alfred, the free AI, the website and every connection up.",
@@ -1743,5 +1775,5 @@ def roster() -> list[Agent]:
         Agent("tidy", "Tidy", "PC Tidy", "🧹", "#94a3b8",
               "Deletes finished TikToks, YouTube Shorts, covers and thumbnails from the PC 24 hours after they're made "
               "(they go to your phone). Never touches your recordings or long YouTube videos.",
-              every=60, run=tidy),
+              times=("10:20",), run=tidy),
     ]

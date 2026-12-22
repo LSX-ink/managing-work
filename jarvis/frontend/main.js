@@ -153,7 +153,7 @@ const STOP_WORDS = /^(?:(?:ok(?:ay)?|alfred|jarvis|hey alfred|hey jarvis),? )?(?
 // Listening carries on through short pauses, so a long request isn't cut off mid-thought; it ends after this
 // much silence. Phones keep the browser's own short sessions (their long sessions repeat words).
 const LONG_LISTEN = !/iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
-const END_SILENCE_MS = 1100;
+const END_SILENCE_MS = 1400;   // owner, 22 Dec 2026: "im having to repeat myself": wait longer before deciding you've finished
 let wakeOnly = null;   // only answer when called by name; null until /config arrives
 try { const w = localStorage.getItem('jarvis-wake'); if (w !== null) wakeOnly = w === 'on'; } catch (e) { /* private window */ }
 
@@ -650,6 +650,7 @@ let startedAt = 0;
 let heardText = '';         // the finished words of what you're saying now
 let discardHeard = false;   // listening was cut off on purpose (Alfred started talking, you typed)
 let endTimer = null;
+let heardConf = 0;           // how sure the recogniser was of heardText (0: it didn't say)
 
 // Volume and speed by voice, done here at once without asking Claude: "louder", "quieter", "talk faster"...
 // Speed you chose ("talk faster", the voice picker); ElevenLabs voices start at their natural pace.
@@ -744,8 +745,49 @@ function repeatNumbers() {
     return true;
 }
 
+// pickHeard start
+// The recogniser offers a few guesses for each phrase. Take the first one that is a command Alfred knows or uses his
+// name; otherwise its best guess. Low confidence (0 means the browser didn't say) is checked back with the user.
+function pickHeard(alts, known) {
+    const list = Array.from(alts || []).filter((a) => a && String(a.transcript || '').trim());
+    if (!list.length) return { text: '', confidence: 0 };
+    const hit = list.find((a) => known(String(a.transcript).trim())) || list[0];
+    return { text: String(hit.transcript).trim(), confidence: Number(hit.confidence) || 0 };
+}
+const UNSURE_BELOW = 0.45;
+function unsure(confidence, text) {
+    return confidence > 0 && confidence < UNSURE_BELOW && String(text).split(/\s+/).length >= 2;
+}
+const YES_CHECK = /^(?:yes|yeah|yep|yup|correct|right|that's right|exactly|uh huh)\b/i;
+const NO_CHECK = /^(?:no|nope|nah|wrong|not quite)\b/i;
+// pickHeard end
+let checkGuess = '';   // "Did you say ...?" is waiting for a yes or no
+function knownCommand(text) {
+    return calledByName(text) || REPEAT.test(text) || SLOW_REPEAT.test(text) || NUMBER_REPEAT.test(text)
+        || STOP_WORDS.test(text);
+}
+
 // One whole thing you said: send it to Alfred, unless he waits for his name and it wasn't used.
-function heard(text) {
+function heard(text, confidence = 0) {
+    if (checkGuess) {   // the answer to "Did you say ...?"
+        const guess = checkGuess;
+        checkGuess = '';
+        if (YES_CHECK.test(text.trim())) { addLine('user', guess); send({ text: guess }); return; }
+        if (NO_CHECK.test(text.trim()) && text.trim().split(/\s+/).length <= 2) {
+            lastSpokeAt = Date.now();
+            queue.push({ text: 'Sorry, say it again.', speak: 'Sorry, say it again.', part: true });
+            playNext();
+            return;
+        }
+    }
+    if (unsure(confidence, text) && !knownCommand(text)) {
+        const ask = `Did you say: ${text}?`;
+        checkGuess = text;
+        lastSpokeAt = Date.now();   // the yes or no needs no name
+        queue.push({ text: ask, speak: ask, part: true });
+        playNext();
+        return;
+    }
     const recent = Date.now() - lastSpokeAt < FOLLOW_UP_MS;
     const forMe = recent || !wakeOnly || calledByName(text);
     if (NUMBER_REPEAT.test(text.trim()) && forMe && repeatNumbers()) return;
@@ -771,12 +813,16 @@ if (Recognition) {
     recognition = new Recognition();
     recognition.continuous = LONG_LISTEN;
     recognition.interimResults = true;   // show the words as you say them
+    recognition.maxAlternatives = 3;     // a few guesses per phrase: pickHeard takes the one Alfred understands
     recognition.onresult = (event) => {
         let interim = '';
         for (let i = event.resultIndex; i < event.results.length; i++) {
             const r = event.results[i];
-            if (r.isFinal) heardText = `${heardText} ${r[0].transcript}`.trim();
-            else interim += r[0].transcript;
+            if (r.isFinal) {
+                const best = pickHeard(r, knownCommand);
+                heardText = `${heardText} ${best.text}`.trim();
+                heardConf = heardConf ? Math.min(heardConf, best.confidence || heardConf) : best.confidence;
+            } else interim += r[0].transcript;
         }
         heardSomething = true;
         netFails = 0;
@@ -791,9 +837,11 @@ if (Recognition) {
         listening = false;
         clearTimeout(endTimer);
         const text = discardHeard ? '' : heardText.trim();
+        const conf = heardConf;
         heardText = '';
+        heardConf = 0;
         discardHeard = false;
-        if (text) heard(text);
+        if (text) heard(text, conf);
         if (speaking) { startStopper(); return; }
         // Ended almost at once without hearing anything: wait longer each time instead of flickering.
         quickEnds = !heardSomething && Date.now() - startedAt < 1500 ? quickEnds + 1 : 0;
