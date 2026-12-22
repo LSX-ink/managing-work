@@ -1,0 +1,91 @@
+How I Automate a $567,000/Month Website Agency Using GrokBot
+Channel: Kai Stone · Length: 11:08 (668 s) · https://youtu.be/8kA4t0Yws68
+Source: YouTube auto-generated English captions (transcript panel, read-only). Bleeped words shown as [ __ ].
+
+0:00 All right. So, this is how I would automate our entire $567,000 a month web design agency. I'll refresh the Stripe real quick. Uh, so we're at $567,000 a
+0:08 month here, about 6.8 in annual recurring revenue, uh, 6.8 million. Now, in this video, I want to actually go through and actually show you the entire
+0:16 process that I would do. Right? Also, what I uh what I want to show you is I'll actually show you each individual Grockbot. So, the customer coms, website builder, client onboarding, ATP
+0:24 registration, director, and then how to actually uh use a bot to outreach and find yourself leads and close deals. Now what's really really cool about this is
+0:31 what AI has been able to do is it has commoditized product right so what that means is everyone can have a really good onboarding process everyone can have a
+0:39 really good product everyone can like actually fulfill for a client really really good but you cannot automate sales okay so I'm going to talk about that as well but I'm also going to show
+0:47 you each individual bot and exactly what it does and how it would actually automate the entire company now obviously I cannot show you everything otherwise my business partner would
+0:55 actually cut my nuts off so what I'm going to do is I'm just going to show you exactly how I would do it up into 20 to $30,000 a month. Everything in this video will easily get you there. Past
+1:04 that, you're going to have some more complex stuff. And again, I talked to my partner. If I do that, he'll kill me.
+1:08 So, I'm just going to show you everything that we're doing now. Um, and hopefully this helps you. So, let's actually get into it. Like I said, you cannot automate sales, right? So, the
+1:16 first bot we have, which I've created for my community, shameless plug. If you use my go high level link, obviously I use that for everything. Uh, you get all my [ __ ] for free, all the bots, etc.,
+1:24 etc. But the first thing I've created is an outreach bot. So in here, what you would do is obviously just come and download the actual outreach and lead generation bot um which is also in here.
+1:34 But what this bot does is I will actually let it tell you itself. So the job of this bot is to find local businesses that could use a better
+1:42 website like the ones with no site, an outdated one or weak mobile experience.
+1:46 They check every single fact. They match it up and then what they actually do is that this bot will actually then send this to the website builderbot and it will start creating websites for that
+1:54 company. Right? So, let's say I reach out to some I think I just used this as an example. Let's say I reach out to visualize landscape design and they don't have a website or their website is
+2:03 bad. The uh the lead scrape bot where is it will actually reach out to them via email or SMS or just give you their information and then actually build them
+2:11 a website from scratch that is better than their current website or just build them a website if they don't have one.
+2:16 So now what you're doing with sales, right? If you don't have any money for ads, which is what I would recommend if you have the money, what you're doing is you're now outreaching to them saying,
+2:24 "Hey, I basically built you this entire website for free. Do you want to see it?" And the thing is you're doing that with one single prompt because each one of these Grock bots instead of using a
+2:31 prompt, they are literally trained to do this. Right? So on the back end, I've created and when I say me, I mean I hired someone to do it. But what we've done is we've actually created a website
+2:40 builder bot, a outreach bot, an ATP bot, a customer comms bot. They all have their own directions individually, right? And then they obviously talk to the one director, which I'll go over in
+2:48 just a second, right? Um I'm going to show you how all this all this works in just a sec. But the outreach bot is to help you get clients if you don't have any. And automatically build the website
+2:56 for them so you have something to actually show them, right? That's the easy part, right? I don't want to say that's the easy part, but that's the easy part when it comes to automation.
+3:04 Cuz guys, you can only automate so much [ __ ] with sales. I would love to make this video about how you don't have to do sales calls and Grock can close calls for you. That's complete [ __ ]
+3:12 [ __ ] Like you are going to have to do sales and get good at talking to people and sell your product no matter what. Grockbot can help you find the leads and it can help you with scripts
+3:20 but you have to be the one to close the client on the Zoom call. I promise you.
+3:24 So once you actually get the customer, how does the whole back end of the company work, right? So the way we have this set up is you have you, right?
+3:31 That's you. You're the commander-in-chief. You have one single chat that you then communicate with all of your Grockbots from. That chat is called the director, right? Where is it?
+3:40 So director right here. Hey. So what's going to happen is I can talk to the director and it's basically going to run all these bots. It's going to run the
+3:47 customer success bot, the website builder, the client onboarding, the ATP, the outreach bot as well, right? So this director, like think about it, the director is like your CEO, except this
+3:56 CEO is actually hands-on. It never sleeps and never eats. It doesn't complain and you don't even have to pay it that much money, right? So think about everything that happens in your company goes through the director bot
+4:04 right here. Now what this director bot has is different chats, right? So it's going to have onboarding, it's going to have a website builder, ATP, and client coms. So, I'm just going to show you the
+4:12 full process really, really quick and exactly how it would actually work. So, again, this all starts when you get a customer. I have a lot of other videos on how to do that. Obviously, my whole
+4:20 community can use the outreach bot if you want to do that as well. I genuinely believe outreaching to someone saying, "I built you a free website and having it be a really nice website is probably
+4:28 the easiest foot in the door offer to actually get on a call and then upsell them all the gole services that we obviously offer." So, what's going to
+4:35 happen here? Directorbot, cool chat. You get a customer onboarding bot. So everything's going to go through this onboarding bot right here. Now, uh you
+4:44 can see exactly what it does. I handle client onboarding after you close a deal. I create their go high level sub account from your snapshot, fill in their business details, and set up the uh actually here's a better example.
+4:54 When you close a client, I set up their go high level account, connect their website, and test that their leads reach the right people. Everything customerf facing stays off until you give the
+5:01 go-ahad. So again, you'd obviously have to mess with this and make sure it's really good. But eventually, dude, like this is 100% automated. uh that that that's like what it is for us right now,
+5:10 right? Uh again, you have to tweak it, you have to train it. Don't just let it run rampid on your on your clients, right? So, what happens with the onboarding bot is the clients are going
+5:18 to fill out an onboarding form, which I've showed you right here. And here's an example of it right here. Um again, this is an old one, but whatever questions you would need to actually
+5:26 build the website, this is where you'd put them, right? The bot then takes this form. It also gets information from their Google My Business profile, which
+5:33 is right here. And then it is actually going to create the GHL sub account.
+5:39 Once it has created the GHL sub account, that's your client's account right inside of GoHigh Level. If you guys don't know what GoHigh Level is, best software ever. Um, it's just really good
+5:47 for beginners. And also, Grockbot and Claude integrate very, very well with GoHigh Level. Uh, so anyway, you're going to create the sub account inside Gohigh Level. The Grockbot's going to do
+5:55 all this for you. Once the GoHigh Lee sub account is created with all their information, the uh, website builderbot will then take that information and
+6:02 start building the website. If we go back here and I say what's your job? I build and I build and test websites in your go high level for contractor and
+6:10 home service businesses both demo sites for prospects and real clients. So this bot is already pre-trained to do this with everything about SEO H1, H2, every
+6:19 all best website design practices. This bot already has them inbuilt, right? So you don't have to do anything. There's no prompting. The bot just knows what to
+6:26 do, which I think is actually freaking crazy, right? And obviously this this website bot is going to build out the website using the information from the
+6:33 onboarding form and the information from the Google My Business page. All of that combined should pretty much be able to oneshot you a pretty decent website. If the client wants tweaks and stuff later
+6:42 on, that's totally fine as well. Now, as you guys know, A2P registration is such a nightmare. So, what we've done is
+6:49 we've actually created an A2P bot, which I will show you right here. I set up your client's AT2P text and registration in go high level copying every business
+6:57 detail exactly from their documents. I always stop for you're okay before submitting and I never buy a phone number without asking you first. Again, these can be turned off. Our bots do
+7:06 this [ __ ] automatically. We don't ask it for anything. But again, at the beginning, you want to make sure the bots's actually doing what you want, right? So, you don't obviously want to tweak it later on. Um, but anyway, the
+7:14 A2 bot is absolutely fantastic. The reason for that is A2P has been such a nightmare for everyone, including myself. But when you have AI do it, it doesn't make mistakes. It pulls the
+7:23 exact right data, all the privacy policies and and all the compliance [ __ ] and actually does it really really good.
+7:28 Uh what we've done is we've created an A2P uh registration with A2P wizard. So what we have is the bot will then use A2P wizard and then complete the A2 uh
+7:36 ATP registration on your client's behalf without you ever having to touch it, right? Um and again, like this is obviously free if you use my link, but
+7:44 all the actual bots and stuff are actually in here. You'd obviously just come in here and download each individual bot into your own Grockbot and you have the exact setup that I have
+7:51 here. Uh so let's go back over here. So again, it'll buy the phone number for you. Um again, you want to discuss that with your client first, but this is not exactly rocket science. Now, this is
+8:00 going to be the most important and probably the coolest bot that I've figured out is the client communication bot. Right now, let's go back over here
+8:08 to the client comms bot. I'm your client comm's assistant. I draft replies, updates, check-ins, follow-ups, and I review requests in your voice. I never send anything out without your okay.
+8:17 Once again, once you train the bot, you don't have it does not have to have your okay. It'll just send [ __ ] out for you, right? Uh so this what this will do is basically scan your entire inbox inside
+8:25 go high level. It'll scan your emails, anything that client communication is coming through. It'll scan this and then a get back to the client, but also make
+8:32 the changes, right? So let's say in your GoHigh Level inbox, uh you have the client communication bot monitoring it. A client's unhappy with their website.
+8:40 What's really really cool is the client communication bot, right, will see that and then it will actually talk to the website builder. The website builder will then go into the client sub account
+8:48 and make the changes. So let's say the customer communication is, "I don't like my website. The logo is too big and the wording is wrong here, here, and here." That's the message that the client
+8:56 communication bot gets. The client communication bot will then go straight and message the website builderbot and say, "Hey, dude, this client's pissed for this, this, and this reason." Then
+9:04 what will happen is the website builder bot will then complete the changes, get back to the customer communic uh communication bot. The customer communication bot will then get straight back to the client via text message.
+9:14 That whole process, guys, I don't think you understand how much [ __ ] work that was for us to do that manually. We had to have a VA do the changes. A customer service rep actually talked to
+9:23 or text the person back, go to the VA with the changes. The VA had to make the changes, tell the customer service rep the changes were made. The customer service rep then had to get back to the
+9:32 client. That's like a three-hour, two hour process, right? This can be done in 10, 15 minutes. Like that, like how crazy is that? Just think about how
+9:40 crazy of an opportunity this is. And like again, I don't hype up I don't hype [ __ ] up. Like go look at my channel.
+9:46 Like you don't see me saying this is the next best thing. Claude is insane.
+9:50 Grockpot's insane. Like this. Like this is actually crazy, right? And and again, I like to pick my I like to pick my battles as far as what I like to hype up
+9:57 in the online space. This is something that genuinely is actually gamechanging.
+10:02 I looked at Claude. I've looked at chatbt uh for this model and like specifically and of course guys like of course it can help you do it and
+10:09 claude's amazing. Chatbt is amazing. I don't have any courses on those because I don't think it's that gamechanging, right? This is actually gamechanging and
+10:17 it's completely going to change the way that business is run. Margins are going to be higher. Your client communication is going to be faster. Your customers going to be more satisfied because the
+10:24 communication is faster. The changes will be made quicker. like this [ __ ] is actually crazy, right? Um, and again, you don't have to use GoHigh Level. If you have a different platform you're
+10:32 using, you can use that as well. Again, if you want all this [ __ ] for free, uh, you get it all when you use my affiliate link. Um, and all the bots are inside here, uh, inside school with an exact,
+10:40 um, exact exact representation of actually how to use them using the exact model that I teach on here, which is website, uh, auto lead follow or autole
+10:48 follow-up, Google reviews, basically all the [ __ ] that we do. If you've seen my other videos, you know exactly what it is. But we just essentially sell go high level SAS to contractors at an extremely
+10:56 low uh low ticket price and eventually it's you know turns into thousands of thousands of dollars over time with hundreds and hundreds of active paying
+11:03 clients. Hope this helps you guys. Uh go get Grabbot. is absolutely crazy.

@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Before and after | Kinetic Web Designs</title>
+<meta name="description" content="Websites we've rebuilt for small businesses: their old site next to the new one.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Syne:wght@700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/client.css">
+<style>
+  body { display: block; }
+  .page { max-width: 1100px; margin: 0 auto; padding: 32px max(16px, env(safe-area-inset-right, 0px)) 64px max(16px, env(safe-area-inset-left, 0px)); }
+  .page h1 { font-family: Syne, system-ui, sans-serif; font-size: clamp(2rem, 6vw, 3.4rem); margin: 18px 0 8px; }
+  .build { margin-top: 36px; }
+  .build h2 { margin: 0 0 4px; }
+  .pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; margin-top: 12px; }
+  .pair figure { margin: 0; }
+  .pair img { width: 100%; height: auto; border-radius: 14px; border: 1px solid rgba(255,255,255,.12); display: block; }
+  .pair figcaption { margin-top: 8px; font-weight: 600; }
+  .empty { margin-top: 32px; }
+</style>
+</head>
+<body>
+<!-- owner, 30 Nov 2026: a before-and-after gallery of free-offer builds, ONLY ones the business gave permission to show.
+     Each build is one entry in builds.json with "permission": true; anything else is never shown. -->
+<main class="page">
+  <a class="brand" href="/">Kinetic Web Designs</a>
+  <h1>Before and after</h1>
+  <p class="lede">Real websites we've rebuilt for small businesses, shown with their permission: their old site next to the new one.</p>
+  <div id="list"></div>
+  <p class="empty muted" id="empty" hidden>Our first rebuilds are on their way. In the meantime, <a href="/#check">check your own website for free</a>.</p>
+</main>
+<script>
+fetch("/work/builds.json", { cache: "no-store" }).then(r => r.json()).catch(() => []).then(all => {
+  const builds = (Array.isArray(all) ? all : []).filter(b => b && b.permission === true && b.before && b.after);
+  const list = document.getElementById("list");
+  if (!builds.length) { document.getElementById("empty").hidden = false; return; }
+  for (const b of builds) {
+    const s = document.createElement("section"); s.className = "build";
+    s.innerHTML = '<h2></h2><p class="muted"></p><div class="pair"><figure><img loading="lazy" alt=""><figcaption>Before</figcaption></figure><figure><img loading="lazy" alt=""><figcaption>After</figcaption></figure></div>';
+    s.querySelector("h2").textContent = b.name || "";
+    s.querySelector("p").textContent = [b.trade, b.town].filter(Boolean).join(" · ") + (b.url ? " · " : "");
+    if (b.url) { const a = document.createElement("a"); a.href = b.url; a.target = "_blank"; a.rel = "noopener"; a.textContent = "See it live"; s.querySelector("p").append(a); }
+    const [before, after] = s.querySelectorAll("img");
+    before.src = b.before; before.alt = (b.name || "") + " website before";
+    after.src = b.after; after.alt = (b.name || "") + " website after we rebuilt it";
+    list.append(s);
+  }
+});
+</script>
+</body>
+</html>
