@@ -38,6 +38,7 @@ import arcade_cards
 import arcade_words
 import bots
 import claudetools
+import research
 import comms_skills
 import browser
 import desktop
@@ -466,6 +467,7 @@ ABILITIES += [play]  # owner, 24 Nov 2026: "play X" plays, not just searches
 ABILITIES += [standing]  # owner, 24 Nov 2026: what he's told to stop, sticks
 ABILITIES += [askclaude]  # owner, 24 Nov 2026: Alfred can ask Claude (read-only) when he is stuck
 ABILITIES += [bots, higgsfield_guide]  # every bot in one window, and the Higgsfield guide
+ABILITIES += [research]  # owner, 22 Dec 2026: deep research, several searches, clean page text, numbered sources
 ABILITIES += [claudetools]  # Claude's free tools: web search/fetch on every route, Word/Excel/PowerPoint/PDF
 
 

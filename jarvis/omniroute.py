@@ -24,7 +24,7 @@ import anthropic
 from config import Settings
 
 # Alfred's own free web tools (claudetools.py): the free AI always gets them
-FREE_ROUTE_TOOLS = ("free_web_search", "free_web_fetch")
+FREE_ROUTE_TOOLS = ("free_web_search", "free_web_fetch", "deep_research")
 COOLDOWN = 300  # seconds Alfred skips the first route after it failed
 ROUND_LIMIT = 45.0  # seconds one free-AI reply may take in all before Claude takes over
 _NOT_WORDS = {"message_start", "ping"}  # what a busy gateway sends while it is still waiting on its AI
