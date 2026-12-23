@@ -49,3 +49,13 @@ def test_subjects_alternate_and_are_remembered():
 
 def test_the_word_free_is_caught():
     assert "the word free" in outbox.rule_check_v2("x", f"free {LINK} £200 Alfred Reply STOP", LINK, True)
+
+
+def test_editor_sees_the_problem_the_email_names(monkeypatch):
+    """23 Dec 2026: busy shops' emails were held back because site_check left out the problem the email names."""
+    from hq import outbox
+    p = {"id": 1, "name": "Lagom Clinic", "kind": "beauty salon", "rating": 5.0, "reviews": 321,
+         "website": "https://lagom.test", "country": "GB"}
+    monkeypatch.setattr(outbox, "_noticed", lambda p, b=None: "Google can't read your business details")
+    fact = outbox.site_check_fact(p)
+    assert "Google can't read your business details" in fact
