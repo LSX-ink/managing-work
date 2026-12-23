@@ -1476,7 +1476,7 @@ async def _send_first(ctx: Ctx) -> str:
             b.set(f"mockup.{p['name'].lower()}", ready)
             v2 = outbox.new_emails(b)  # owner, 15 Dec 2026: the short emails, once the owner says go
             subject, body = (outbox.first_email_v2(s, p, ready, b, to) if v2 else outbox.first_email(s, p, ready, b))
-            facts = {**p, "site_check": outbox.praise_and_gap(p, b)[1], "free_mockup_we_made": ready}
+            facts = {**p, "site_check": outbox.site_check_fact(p, b), "free_mockup_we_made": ready}
             said = await _vet_and_send(ctx, facts, p["name"], to, subject, body, ready, first=True, **({"v2": True} if v2 else {}))
             if said.startswith("sent"):
                 note_first_sent(b, p)

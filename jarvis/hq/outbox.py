@@ -1746,6 +1746,14 @@ def _postal(p: dict | None) -> str:
     return "\n[your postal address]" if world.rules_of(world.country_code(country) or country) in ("us", "ca") else ""
 
 
+def site_check_fact(p: dict, brain=None) -> str:
+    """What Vera's editor reads as our website check: the real problem the email names (_noticed, from our own check)
+    plus the pitch. 23 Dec 2026: busy, well-rated leads got only the pitch, so the editor held back true emails
+    ("Google can't read the business details" ... "not supported by the site_check")."""
+    gap = praise_and_gap(p, brain)[1]
+    return f"Our check of their website found: {_noticed(p, brain)}. {gap}"
+
+
 def first_email_v2(settings, p: dict, link: str, brain=None, to: str = "") -> tuple[str, str]:
     name = _short_name(p)
     rating, reviews = p.get("rating"), int(p.get("reviews") or 0)
