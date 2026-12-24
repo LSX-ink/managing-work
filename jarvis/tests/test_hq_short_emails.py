@@ -59,3 +59,11 @@ def test_editor_sees_the_problem_the_email_names(monkeypatch):
     monkeypatch.setattr(outbox, "_noticed", lambda p, b=None: "Google can't read your business details")
     fact = outbox.site_check_fact(p)
     assert "Google can't read your business details" in fact
+
+
+def test_substitute_boxing_day_is_a_no_send_day():
+    from datetime import datetime
+    from hq import outbox
+    assert outbox.holiday(datetime(2026, 12, 28, 10, 0))
+    assert not outbox.in_hours(datetime(2026, 12, 28, 10, 0))
+    assert outbox.in_hours(datetime(2026, 12, 29, 10, 0))

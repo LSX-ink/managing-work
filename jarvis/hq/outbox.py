@@ -70,8 +70,11 @@ def uk_now() -> datetime:
 NO_SEND_DAYS = ("12-25", "12-26", "01-01")  # owner, 7 Dec 2026: no emails on Christmas Day, Boxing Day, New Year's Day
 
 
+NO_SEND_DATES = ("2026-12-28",)  # 24 Dec 2026: Mon 28 Dec is the substitute Boxing Day bank holiday; first emails resume Tue 29 Dec
+
+
 def holiday(now: datetime) -> bool:
-    return now.strftime("%m-%d") in NO_SEND_DAYS
+    return now.strftime("%m-%d") in NO_SEND_DAYS or now.strftime("%Y-%m-%d") in NO_SEND_DATES
 
 
 def in_hours(now: datetime) -> bool:
