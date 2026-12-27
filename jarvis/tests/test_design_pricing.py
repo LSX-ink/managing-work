@@ -77,3 +77,53 @@ def test_bad_input(s, args, words):
 
 def test_registered():
     assert dp in tools.ABILITIES and [t["name"] for t in dp.tool_definitions()] == ["make_pricing_table"]
+
+
+YEARLY = [{"name": "One page", "price": 20, "period": "month", "yearly_price": 200, "link": "/buy/1",
+           "yearly_link": "/buy/1y"},
+          {"name": "Up to 5", "price": 25, "period": "month", "yearly_price": "240", "popular": True, "link": "/buy/5"},
+          {"name": "Custom", "price": "Ask us"}]
+
+
+def test_yearly_switch(s, tmp_path):
+    out = ask({"plans": YEARLY}, s)
+    assert "Monthly / Yearly switch sits above the plans (save up to 20% yearly)" in out
+    code = read(tmp_path)
+    assert '<fieldset class="switch" hidden><legend>Pay monthly or yearly</legend>' in code
+    assert 'value="month" checked>Monthly</label>' in code and "Yearly <em>Save up to 20%</em>" in code
+    assert '<p class="price mo"><strong>£20</strong> <span>/month</span></p>' in code
+    assert ('<p class="yr"><span class="or">or </span><strong>£200</strong> <span>/year</span>'
+            '<em>Save 17%</em></p>') in code
+    assert "<strong>£240</strong> <span>/year</span><em>Save 20%</em>" in code
+    assert 'href="/buy/1" data-mlink="/buy/1" data-ylink="/buy/1y"' in code
+    assert 'href="/buy/5" data-mlink="/buy/5" data-ylink="/buy/5"' in code
+    assert '<p class="price"><strong>Ask us</strong></p>' in code and code.count('class="yr"') == 2
+    assert "sw.hidden = false" in code and 'box.classList.toggle("year", year)' in code
+    assert ".pricing.js.year .mo { display: none; }" in code and ".pricing .switch[hidden] { display: none; }" in code
+
+
+def test_no_switch_without_yearly(s, tmp_path):
+    ask({"plans": PLANS}, s)
+    code = read(tmp_path)
+    assert "switch" not in code and "<script>" not in code and 'class="yr"' not in code
+
+
+def test_yearly_no_saving_and_words(s, tmp_path):
+    out = ask({"plans": [{"name": "A", "price": 10, "period": "month", "yearly_price": 130}]}, s)
+    assert "A Monthly / Yearly switch sits above the plans." in out
+    code = read(tmp_path)
+    assert "Save" not in code and "<strong>£130</strong>" in code
+
+
+@pytest.mark.parametrize("plan, words", [
+    ({"name": "A", "price": 10, "yearly_price": 100}, "goes with a monthly plan"),
+    ({"name": "A", "price": 10, "period": "month", "yearly_price": -1}, "0 or more"),
+    ({"name": "A", "price": 10, "period": "month", "yearly_price": 90, "yearly_link": "javascript:x"}, "isn't a link"),
+])
+def test_yearly_bad_input(s, plan, words):
+    assert words in ask({"plans": [plan]}, s)
+
+
+def test_saving_maths():
+    assert dp.saving(20, 200) == 17 and dp.saving("25", "240") == 20 and dp.saving("Ask us", 100) == 0
+    assert dp.saving(10, 130) == 0 and dp.number("1,200") == 1200.0 and dp.number(True) is None
