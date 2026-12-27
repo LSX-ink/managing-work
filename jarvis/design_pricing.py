@@ -5,9 +5,11 @@ name, price (and "/month" or "one-off"), a one-line who-it's-for, a tick list of
 "not included" items shown crossed through if given) and a button. One plan can be marked "Most popular": it gets a
 brand border, a badge and a filled button, which is the layout that helps people decide fastest. Cards sit side by
 side on a laptop and stack on a phone with the popular plan first, prices use the right currency sign, and an
-optional small print line (e.g. "Pay half to start, half when it's live") sits underneath. Buttons are real links,
-every colour pair passes WCAG AA and nothing needs JavaScript. Saves pricing.html and pricing-preview.html in
-Kinetic Web Designs/<name>/web.
+optional small print line (e.g. "Pay half to start, half when it's live") sits underneath. Monthly plans can also
+have a yearly price: a Monthly / Yearly switch then appears above the cards ("Save up to 17%"), each card shows the
+price and button link for the chosen option with what the year saves, and without JavaScript both prices show.
+Buttons are real links, every colour pair passes WCAG AA and the table works without JavaScript. Saves pricing.html
+and pricing-preview.html in Kinetic Web Designs/<name>/web.
 """
 
 import html
@@ -41,6 +43,24 @@ def money(amount, currency: str) -> str:
     return SIGNS[currency] + shown
 
 
+def number(amount) -> float | None:
+    """The plain number in a price, or None for words like 'Ask us'."""
+    if isinstance(amount, bool):
+        return None
+    if isinstance(amount, (int, float)):
+        return float(amount)
+    text = str(amount or "").strip().replace(",", "")
+    return float(text) if re.fullmatch(r"\d+(\.\d{1,2})?", text) else None
+
+
+def saving(month, year) -> int:
+    """Whole per cent a yearly price saves against 12 monthly payments (0 if it doesn't, or can't be worked out)."""
+    m, y = number(month), number(year)
+    if not m or y is None:
+        return 0
+    return max(0, round((1 - y / (12 * m)) * 100))
+
+
 def safe_link(url: str) -> str:
     url = url.strip()
     if re.match(r"^(https://[^\s\"'<>]+|/[^\s\"'<>]*|#[\w-]*|mailto:[^\s\"'<>]+|tel:[\d+ ()-]+)$", url):
@@ -48,21 +68,88 @@ def safe_link(url: str) -> str:
     raise ValueError(f"'{url[:60]}' isn't a link I can use; give https://..., /contact, #section, mailto: or tel:.")
 
 
-def block(name: str, brand: str, title: str, intro: str, plans: list[dict], note: str) -> str:
+YEAR_CSS = """
+    .pricing .switch { display: flex; justify-content: center; margin: 1rem 0 2rem; border: 0; padding: 0; }
+    .pricing .switch[hidden] { display: none; }
+    .pricing .switch legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .pricing .switch div { display: inline-flex; gap: .25rem; padding: .3rem; border-radius: 999px;
+                           background: #f4f4f5; border: 1px solid #e4e4e7; }
+    .pricing .switch label { position: relative; display: flex; align-items: center; gap: .4rem; min-height: 44px;
+                             padding: .4rem 1.1rem; border-radius: 999px; font-weight: 650; cursor: pointer; }
+    .pricing .switch input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+    .pricing .switch label:has(input:checked) { background: var(--p-brand); color: var(--p-on); }
+    .pricing .switch label:has(input:focus-visible) { outline: 3px solid var(--p-accent); outline-offset: 2px; }
+    .pricing .switch em { font-style: normal; font-size: .8rem; }
+    .pricing .yr { margin: 0; color: #52525b; }
+    .pricing .yr strong { color: #18181b; }
+    .pricing .yr em { display: inline-block; margin-left: .4rem; padding: .1rem .5rem; border-radius: 999px;
+                      font-style: normal; font-size: .8rem; font-weight: 700; color: var(--p-accent);
+                      border: 1px solid var(--p-accent); }
+    .pricing.js .yr .or { display: none; }
+    .pricing.js .yr { display: none; }
+    .pricing.js.year .yr { display: block; }
+    .pricing.js.year .yr strong { font-size: 2.25rem; letter-spacing: -.02em; }
+    .pricing.js.year .mo { display: none; }"""
+
+YEAR_JS = """<script>
+(function () {
+  var box = document.currentScript && document.currentScript.closest(".pricing");
+  if (!box) return;
+  var sw = box.querySelector(".switch");
+  box.classList.add("js");
+  sw.hidden = false;
+  sw.addEventListener("change", function (ev) {
+    var year = ev.target.value === "year";
+    box.classList.toggle("year", year);
+    box.querySelectorAll("a.btn[data-ylink]").forEach(function (a) {
+      a.href = year ? a.dataset.ylink : a.dataset.mlink;
+    });
+  });
+})();
+</script>
+"""
+
+
+def switch(best: int) -> str:
+    save = f" <em>Save up to {best}%</em>" if best else ""
+    return ('  <fieldset class="switch" hidden><legend>Pay monthly or yearly</legend><div>'
+            '<label><input type="radio" name="pricing-billing" value="month" checked>Monthly</label>'
+            f'<label><input type="radio" name="pricing-billing" value="year">Yearly{save}</label></div></fieldset>\n')
+
+
+def year_line(p: dict) -> str:
+    if not p.get("yearly"):
+        return ""
+    e = html.escape
+    save = f'<em>Save {p["save"]}%</em>' if p["save"] else ""
+    return (f'    <p class="yr"><span class="or">or </span><strong>{e(p["yearly"])}</strong> <span>/year</span>'
+            f'{save}</p>\n')
+
+
+def link_data(p: dict) -> str:
+    if not p.get("yearly"):
+        return ""
+    e = html.escape
+    return f' data-mlink="{e(p["link"])}" data-ylink="{e(p["yearly_link"])}"'
+
+
+def block(name: str, brand: str, title: str, intro: str, plans: list[dict], note: str, best: int = 0) -> str:
     e = html.escape
     button = brand if ratio(on(brand), brand) >= AA else fix(brand, on(brand), AA)
     accent = brand if ratio(brand, "#ffffff") >= AA else fix(brand, "#ffffff", AA)
+    yearly = any(p.get("yearly") for p in plans)
     cards = []
     for p in plans:
         feats = "".join(f'<li class="{"no" if not ok else "yes"}"><span class="sr">{"Not included: " if not ok else ""}'
                         f"</span>{e(text)}</li>" for text, ok in p["features"])
         badge = '<p class="badge">Most popular</p>' if p["popular"] else ""
+        per = f' <span>{e(p["period"])}</span>' if p["period"] else ""
         cards.append(f"""  <article class="plan{' popular' if p['popular'] else ''}" aria-labelledby="{p['id']}">
     {badge}<h3 id="{p['id']}">{e(p['name'])}</h3>
-    <p class="price"><strong>{e(p['price'])}</strong>{f' <span>{e(p["period"])}</span>' if p['period'] else ''}</p>
-    {f'<p class="for">{e(p["blurb"])}</p>' if p['blurb'] else ''}
+    <p class="price{p['mo']}"><strong>{e(p['price'])}</strong>{per}</p>
+{year_line(p)}    {f'<p class="for">{e(p["blurb"])}</p>' if p['blurb'] else ''}
     <ul>{feats}</ul>
-    <a class="btn" href="{e(p['link'])}">{e(p['button'])}<span class="sr"> for {e(p['name'])}</span></a>
+    <a class="btn" href="{e(p['link'])}"{link_data(p)}>{e(p['button'])}<span class="sr"> for {e(p['name'])}</span></a>
   </article>""")
     return f"""<!-- Pricing for {e(name)}: paste this block where the plans should show. -->
 <section class="pricing" aria-labelledby="pricing-title"
@@ -99,15 +186,15 @@ def block(name: str, brand: str, title: str, intro: str, plans: list[dict], note
     .pricing .note {{ text-align: center; color: #52525b; font-size: .9rem; margin: 1.5rem 0 0; }}
     .pricing .sr {{ position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
                    white-space: nowrap; }}
-    @media (max-width: 40rem) {{ .pricing .popular {{ order: -1; margin-top: .75rem; }} }}
+    @media (max-width: 40rem) {{ .pricing .popular {{ order: -1; margin-top: .75rem; }} }}{YEAR_CSS if yearly else ""}
   </style>
   <h2 id="pricing-title">{e(title)}</h2>
   {f'<p class="intro">{e(intro)}</p>' if intro else ''}
-  <div class="plans">
+{switch(best) if yearly else ""}  <div class="plans">
 {chr(10).join(cards)}
   </div>
   {f'<p class="note">{e(note)}</p>' if note else ''}
-</section>
+{YEAR_JS if yearly else ""}</section>
 """
 
 
@@ -141,7 +228,16 @@ def run(settings: Settings, args: dict) -> str:
         if len(feats) > MAX_FEATURES:
             raise ValueError(f"Keep each plan to {MAX_FEATURES} features; people skim.")
         popular += bool(p.get("popular"))
-        plans.append({"id": f"plan-{i + 1}", "name": clean(p.get("name"))[:40],
+        yearly, yearly_link, save = "", "", 0
+        if p.get("yearly_price") not in (None, ""):
+            if period != "month":
+                raise ValueError(f"A yearly price goes with a monthly plan; set {clean(p.get('name'))}'s period to "
+                                 "month.")
+            yearly = money(p.get("yearly_price"), currency)
+            save = saving(p.get("price"), p.get("yearly_price"))
+            yearly_link = safe_link(clean(p.get("yearly_link")) or clean(p.get("link")) or "#contact")
+        plans.append({"yearly": yearly, "yearly_link": yearly_link, "save": save, "mo": " mo" if yearly else "",
+                      "id": f"plan-{i + 1}", "name": clean(p.get("name"))[:40],
                       "price": money(p.get("price") if p.get("price") is not None else "", currency),
                       "period": PERIODS.get(period, ""), "blurb": clean(p.get("blurb"))[:120], "features": feats,
                       "button": clean(p.get("button"))[:30] or "Get started",
@@ -149,7 +245,8 @@ def run(settings: Settings, args: dict) -> str:
     if popular > 1:
         raise ValueError("Mark just one plan as most popular, or none.")
     title = clean(args.get("title")) or "Simple, honest prices"
-    code = block(name, brand, title, clean(args.get("intro")), plans, clean(args.get("note")))
+    best = max((p["save"] for p in plans), default=0)
+    code = block(name, brand, title, clean(args.get("intro")), plans, clean(args.get("note")), best)
     preview = (f"<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" "
                f"content=\"width=device-width, initial-scale=1\">\n<title>{html.escape(name)} | Pricing</title>\n"
                "</head>\n<body style=\"margin:0;padding:56px 0;background:#fafafa\">\n" + code + "</body>\n</html>\n")
@@ -163,6 +260,8 @@ def run(settings: Settings, args: dict) -> str:
             "pricing.html to paste into the page and pricing-preview.html to check it."
             + (f" {star} is marked Most popular and shows first on phones." if star else
                " Tip: marking one plan as most popular helps people choose.")
+            + (f" A Monthly / Yearly switch sits above the plans (save up to {best}% yearly)." if best else
+               " A Monthly / Yearly switch sits above the plans." if any(p["yearly"] for p in plans) else "")
             + " Prices are shown exactly as given, so double-check them before it goes live.")
 
 
@@ -172,7 +271,8 @@ def tool_definitions() -> list[dict]:
         "description": "Make a paste-in pricing table for a website in the brand colour: 1-4 plan cards with name, "
                        "price (currency sign, /month etc.), who it's for, ticked features (and crossed-out ones), a "
                        "button link, and one optional 'Most popular' plan that stands out and shows first on phones. "
-                       "No JavaScript, AA contrast. Saves pricing.html and pricing-preview.html in "
+                       "Monthly plans can add a yearly price for a Monthly / Yearly switch that shows the saving. "
+                       "Works without JavaScript, AA contrast. Saves pricing.html and pricing-preview.html in "
                        "Kinetic Web Designs/<name>/web. Answer in plain words.",
         "input_schema": {
             "type": "object",
@@ -187,6 +287,9 @@ def tool_definitions() -> list[dict]:
                         "name": {"type": "string"},
                         "price": {"type": ["number", "string"], "description": "e.g. 895, or 'Ask us'."},
                         "period": {"type": "string", "enum": list(PERIODS)},
+                        "yearly_price": {"type": ["number", "string"],
+                                         "description": "Monthly plans only: price for a year, adds a switch."},
+                        "yearly_link": {"type": "string", "description": "Button link when Yearly is picked."},
                         "blurb": {"type": "string", "description": "Who it's for, one line."},
                         "features": {"type": "array", "items": {"anyOf": [{"type": "string"}, {
                             "type": "object", "properties": {"text": {"type": "string"},
